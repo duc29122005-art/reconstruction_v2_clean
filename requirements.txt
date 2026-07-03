@@ -1,0 +1,46 @@
+# Face3D - 3D Face Reconstruction from Video
+# Python 3.10 required (verified on 3.10.11; 3.11 also works)
+#
+# INSTALL ORDER:
+# 1. pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+# 2. pip install -r requirements.txt
+# 3. Install DUSt3R: follow README.md instructions
+
+# Core deep learning
+torch>=2.1.0
+torchvision>=0.16.0
+
+# Computer vision
+opencv-python>=4.8.0
+Pillow>=10.0.0
+scikit-image>=0.21.0
+
+# Face analysis
+insightface>=0.7.3
+onnxruntime-gpu>=1.16.0   # GPU inference; use onnxruntime for CPU-only
+# onnxruntime>=1.16.0     # CPU-only fallback (uncomment if no GPU)
+
+# 3D processing
+open3d>=0.18.0
+trimesh>=4.0.0
+pyrender>=0.1.45           # optional: for offline rendering
+pyglet>=1.5.0              # open3d viewer dependency
+
+# Scientific computing
+numpy>=1.24.0
+scipy>=1.11.0
+
+# Utilities
+PyYAML>=6.0.1
+tqdm>=4.66.0
+matplotlib>=3.8.0
+rich>=13.0.0               # pretty CLI output
+
+# Dev / testing
+pytest>=7.4.0             # test runner: pytest tests/ -v
+
+# DUSt3R dependencies (also installed when you install DUSt3R)
+# einops>=0.7.0
+# huggingface-hub>=0.19.0
+# roma>=1.2.5
+# croco  # submodule of DUSt3R

@@ -1,0 +1,426 @@
+# CLAUDE.md — Face3D Project History & Architecture Notes
+
+## Overview
+Face3D là pipeline tái tạo khuôn mặt 3D từ video, sử dụng:
+- **InsightFace** — phát hiện, align, tracking, quality filtering khuôn mặt
+- **DUSt3R** — tái tạo 3D từ cặp ảnh không cần calibration
+- **Open3D** — xử lý point cloud, mesh Poisson, visualization
+
+---
+
+## DUSt3R — Kiến trúc & Nguyên lý (từ paper arXiv 2312.14132v3)
+
+### Tổng quan
+DUSt3R (Dense Unconstrained Stereo 3D Reconstruction) là mô hình tái tạo 3D từ ảnh **không cần biết camera intrinsics hay extrinsics**. Thay vì pipeline SfM truyền thống (feature matching → essential matrix → triangulation → bundle adjustment), DUSt3R dùng một transformer end-to-end hồi quy trực tiếp ra **pointmap** — dense 2D field of 3D points.
+
+### Biểu diễn Pointmap
+- **Định nghĩa**: `X ∈ R^{W×H×3}` — mỗi pixel `(i,j)` ánh xạ 1-1 tới một điểm 3D `X_{i,j}`
+- **Pointmap X^{n,m}**: pointmap của camera n, biểu diễn trong hệ tọa độ của camera m
+  - `X^{n,m} = P_m @ P_n^{-1} @ h(X^n)` với P là world-to-camera pose
+- **Quan trọng**: cả 2 output `X^{1,1}` và `X^{2,1}` đều **nằm trong hệ tọa độ của camera 1** — đây là thiết kế cốt lõi của DUSt3R
+- Depth tại pixel `(i,j)` = `X^{1,1}_{i,j,2}` (tọa độ z)
+
+### Kiến trúc mạng
+```
+I1 ──→ ViT-Large Encoder ──→ F1 ──→ ViT-Base Decoder 1 ──→ DPT Head 1 ──→ X^{1,1}, C^{1,1}
+                              ↕ cross-attention (bidirectional)
+I2 ──→ ViT-Large Encoder ──→ F2 ──→ ViT-Base Decoder 2 ──→ DPT Head 2 ──→ X^{2,1}, C^{2,1}
+(shared weights)
+```
+- **Encoder**: ViT-Large (shared weights, Siamese)
+- **Decoder**: ViT-Base với cross-attention bidirectional giữa 2 nhánh tại mỗi block
+  - Mỗi block: self-attention → cross-attention (attend sang view kia) → MLP
+- **Head**: DPT (Dense Prediction Transformer) — hồi quy pointmap + confidence map
+- **Pretraining**: CroCo v2 (Cross-View Completion) — quan trọng, không có CroCo thì kém hơn nhiều (ablation table)
+
+### Hàm mục tiêu training
+**Confidence-weighted regression loss**:
+```
+L_conf = Σ_{v∈{1,2}} Σ_{i∈D^v} [ C^{v,1}_i * ℓ_regr(v,i) - α * log(C^{v,1}_i) ]
+```
+- `ℓ_regr(v,i) = ||X^{v,1}_i / z - X̄^{v,1}_i / z̄||` (Euclidean distance sau khi normalize scale)
+- `z = norm(X^{1,1}, X^{2,1})` = trung bình khoảng cách các điểm hợp lệ tới origin (scale normalization)
+- `C^{v,1}_i = 1 + exp(g)` — confidence luôn > 1 (không bao giờ = 0)
+- α là hyperparameter regularization; `-α log C` phạt confidence cao ở vùng khó
+
+### Global Alignment (quan trọng cho multi-view)
+Khi có N ảnh, DUSt3R chạy từng cặp (n,m) rồi dùng gradient descent để tối ưu bài toán:
+```
+χ* = arg min_{χ, P, σ} Σ_{e∈E} Σ_{v∈e} Σ_i C^{v,e}_i * ||χ^v_i - σ_e * P_e * X^{v,e}_i||
+```
+**Biến tối ưu**:
+- `χ^n`: globally aligned pointmaps cho tất cả N cameras
+- `P_e ∈ R^{3×4}`: rigid transformation per pair e=(n,m)
+- `σ_e > 0`: scale per pair; constraint: `Π_e σ_e = 1` (tránh nghiệm tầm thường σ=0)
+
+**Đặc điểm**:
+- Tối ưu lỗi 3D trực tiếp (KHÔNG phải 2D reprojection như Bundle Adjustment)
+- Hội tụ sau vài trăm bước, chỉ vài giây trên GPU → nhanh hơn BA rất nhiều
+- Có thể recover camera params bằng cách enforce pinhole model trong χ^n
+
+### Recover Camera Intrinsics
+Giả sử principal point ở giữa và pixel vuông → chỉ cần estimate focal length f*:
+```
+f* = arg min_f Σ_{i,j} C^{1,1}_{i,j} * || (i'-W/2, j'-H/2) - f * (X^{1,1}_{i,j,0}/X^{1,1}_{i,j,2}, X^{1,1}_{i,j,1}/X^{1,1}_{i,j,2}) ||
+```
+Giải bằng Weiszfeld algorithm. **Chú ý**: DUSt3R không enforce intrinsics đồng nhất cho các frame từ cùng camera — mỗi frame được estimate độc lập.
+
+### Scene Graph
+Với N images, cần xây connectivity graph G(V,E):
+- **complete**: tất cả N*(N-1)/2 cặp → tốt nhất cho ít ảnh (≤20)
+- **swin**: sliding window — tốt cho video sequence, giảm số cặp
+- **logwin**: logarithmic window — cân bằng coverage và efficiency
+- **oneref**: một ảnh reference ghép với tất cả ảnh còn lại
+- Có thể filter bằng average confidence overlap để loại cặp kém
+
+### Confidence Map
+- Luôn > 1 (vì `C = 1 + exp(g)`)
+- Vùng confidence thấp: trời, vật trong suốt, vùng chỉ thấy từ 1 góc
+- `min_conf_thr = 3.0` trong config: chỉ giữ điểm có C > 3.0 sau global alignment
+- **Ý nghĩa thực tế**: da mặt (textureless), vùng ngoài khuôn mặt → confidence thấp → bị filter nhiều
+
+### Hiệu năng benchmark
+- Multi-view pose (CO3Dv2, 10 frames): **RRA@15 = 96.2%** (vs PoseDiffusion 80.5%)
+- **Chỉ 3 frames vẫn đạt 95.3% RRA@15** — DUSt3R rất mạnh với ít views
+- DTU 3D reconstruction (zero-shot, no GT cameras): 2.7mm accuracy, 0.8mm completeness
+- Monocular depth: ngang tầm supervised methods trên nhiều benchmark
+
+### Giới hạn (Limitations)
+1. **Scale ambiguity**: reconstruction chỉ đúng đến unknown scale factor
+2. **Không enforce geometric constraints**: pointmaps không nhất thiết phải correspond với camera model vật lý — mạng học từ data
+3. **Translucent surfaces**: giả sử mỗi ray chỉ hit 1 điểm 3D
+4. **Regression < triangulation**: sub-pixel triangulation (với GT cameras) chính xác hơn regression
+5. **Vùng khó**: sky, skin, reflective surfaces → confidence thấp → có thể bị loại
+
+### Dữ liệu training (8.5M pairs)
+Habitat (1M), ARKitScenes (2M), MegaDepth (1.76M), Static Scenes 3D (337k), BlendedMVS (1M), ScanNet++ (224k), CO3Dv2 (941k), Waymo (1.1M) — đa dạng indoor/outdoor/synthetic/real. **Không có face-specific data** → DUSt3R chưa được tối ưu cho face reconstruction.
+
+---
+
+## Thiết kế kiến trúc (Architecture Decisions)
+
+### 1. Module Naming Convention
+**Vấn đề**: Python không cho phép thư mục có tên trùng với package đã cài đặt.
+- Nếu đặt thư mục là `insightface/`, khi chạy `import insightface` Python sẽ import thư mục local thay vì package InsightFace thực sự → lỗi import.
+- Tương tự với `dust3r/`.
+
+**Quyết định**: Đổi tên:
+- `insightface/` → `face_analysis/` (wrapper cho InsightFace)
+- `dust3r/` → `dust3r_module/` (wrapper cho DUSt3R)
+
+### 2. DUSt3R Integration Strategy
+- **Không tự viết lại DUSt3R**. Chỉ viết adapter/wrapper.
+- Sử dụng đúng API chính thức:
+  ```python
+  from dust3r.inference import inference
+  from dust3r.model import AsymmetricCroCo3DStereo
+  from dust3r.image_pairs import make_pairs
+  from dust3r.cloud_opt import global_aligner, GlobalAlignerMode
+  ```
+- `dust3r_module/infer_pair.py` → wrapper inference
+- `dust3r_module/global_alignment.py` → wrapper global aligner
+- Thiết kế extensible để dễ thay bằng MASt3R (`dust3r_module/infer_pair.py` có `ModelBackend` protocol)
+
+### 3. InsightFace Integration Strategy
+- Dùng `FaceAnalysis` app với model `buffalo_l` (detection + recognition + landmark 106)
+- `face_analysis/detector.py` → detection + 5/106 landmarks
+- `face_analysis/align.py` → alignment sử dụng 106 landmarks
+- `face_analysis/embedding.py` → embedding extraction
+- `face_analysis/tracker.py` → identity tracking by cosine similarity
+- `face_analysis/quality.py` → blur + eye + pose filtering
+
+### 4. Single Video vs Dual Camera Pipeline
+- `main.py` nhận `--video` (single) hoặc `--video1 --video2` (dual)
+- Dual camera: `video/sync_video.py` đồng bộ timestamp ≤30ms
+- Cả hai đều đi qua cùng pipeline sau bước sync
+
+### 5. Frame Selection Strategy
+- Chọn frame đa dạng góc (yaw diversity)
+- Chia thành bins: -90°, -60°, -45°, -30°, -15°, 0°, +15°, +30°, +45°, +60°, +90°
+- Mỗi bin giữ tối đa N frame chất lượng cao nhất
+
+### 6. Extensibility for Future Models
+- `dust3r_module/infer_pair.py` định nghĩa `StereoModel` Protocol
+- Để thay bằng MASt3R: implement Protocol và update `global_alignment.py`
+- Config-driven: model name/checkpoint trong `config.yaml`
+
+---
+
+## Pipeline Flow
+
+```
+main.py (CLI)
+    │
+    ├─ Single video ──────────────────────────────────────┐
+    │                                                      │
+    └─ Dual videos → VideoSynchronizer → paired frames ───┤
+                                                          │
+                                              VideoLoader + FrameExtractor
+                                                          │
+                                              FaceDetector (InsightFace)
+                                              FaceAligner (106 landmarks)
+                                              FaceEmbedder
+                                              FaceQualityFilter
+                                              FaceTracker (identity)
+                                              FrameSelector (pose diversity)
+                                                          │
+                                              PairGenerator
+                                              DUSt3RInference (per pair)
+                                              GlobalAligner (all pairs)
+                                                          │
+                                              PointCloudProcessor
+                                              (filter + normals)
+                                                          │
+                                              MeshGenerator (Poisson)
+                                              TextureMapper
+                                                          │
+                                              Output: OBJ + PLY + GLB
+                                              Open3D Viewer
+```
+
+---
+
+## Lịch sử thay đổi
+
+### [2026-06-29] — Khởi tạo project
+- Thiết kế kiến trúc toàn bộ pipeline
+- Quyết định đổi tên `insightface/` → `face_analysis/`, `dust3r/` → `dust3r_module/`
+- Viết toàn bộ 28 files Python production-level
+- Cấu trúc: config/, video/, face_analysis/, dust3r_module/, reconstruction/, utils/, visualization/, tests/
+- Tích hợp DUSt3R global alignment đúng theo paper
+- Hỗ trợ: single video + dual camera (synchronized)
+- Output: OBJ, PLY, GLB, texture, camera poses
+- CLI: `python main.py --video X` hoặc `python main.py --video1 A --video2 B`
+
+### [2026-06-29] — Debug & fix pipeline với video thực tế
+
+**Context**: Chạy pipeline lần đầu với 2 video thực tế:
+- `20250716155756184_FY3407255_cam giua_1_video.mov` — 2560×1440 HEVC, 300s
+- `20250716160301177_F90136119_cam phai tren_1_video.mov` — 1920×1080 H264, 300s
+
+**Các lỗi đã fix**:
+
+#### 1. solvePnP DLT cần ≥6 điểm (OpenCV 4.13)
+- **File**: `utils/geometry.py` (hàm `estimate_head_pose`)
+- **Lỗi**: `SOLVEPNP_ITERATIVE` (dùng DLT) yêu cầu ≥6 điểm nhưng chỉ có 5 landmarks
+- **Fix**: Đổi sang `SOLVEPNP_SQPNP` + thêm xử lý flip ambiguity 180°:
+  ```python
+  success, rvec, _ = cv2.solvePnP(
+      landmarks_3d, landmarks_2d.astype(np.float64),
+      camera_matrix, dist_coeffs, flags=cv2.SOLVEPNP_SQPNP,
+  )
+  R, _ = cv2.Rodrigues(rvec)
+  pitch, yaw, roll = rotation_matrix_to_euler(R)
+  # SQPNP có flip ambiguity 180° khi z-axis không xác định được với 5 landmarks nhỏ
+  if abs(pitch) > 90:
+      pitch = math.copysign(180 - abs(pitch), -pitch)
+  ```
+
+#### 2. blur_threshold quá cao cho face crop nhỏ
+- **File**: `config/config.yaml`
+- **Vấn đề**: Face crop 60-90px upscale lên 512px → Laplacian variance chỉ 4-20, nhưng threshold mặc định là 80.0
+- **Fix**: `blur_threshold: 3.0`
+
+#### 3. motion_blur_check gây false positive
+- **File**: `config/config.yaml`
+- **Vấn đề**: Dual camera interleaving (frame A, frame B, frame A...) → apparent motion giữa consecutive frames rất lớn
+- **Fix**: `motion_blur_check: false`
+
+#### 4. max_pitch_deg / max_roll_deg quá hẹp sau khi dùng SQPNP
+- **File**: `config/config.yaml`
+- **Fix**: `max_pitch_deg: 80.0` (từ 35°), `max_roll_deg: 60.0` (từ 25°)
+
+#### 5. min_embedding_similarity quá cao cho face nhỏ
+- **File**: `config/config.yaml`
+- **Vấn đề**: ArcFace embedding không đáng tin cậy với crop nhỏ (cosine sim chỉ đạt 0.07-0.27)
+- **Fix**: `min_embedding_similarity: 0.05` (từ 0.35)
+
+#### 6. DUSt3R không có pyproject.toml — không pip install được
+- **Fix**: Tạo file `.pth` để Python tìm được DUSt3R:
+  ```
+  C:\Users\Admin\AppData\Local\Programs\Python\Python310\lib\site-packages\dust3r_path.pth
+  ```
+  Nội dung:
+  ```
+  D:\congviec\dust3r
+  D:\congviec\dust3r\croco
+  ```
+
+**Config state sau khi fix** (`config/config.yaml`):
+```yaml
+face:
+  min_face_size: 60        # KHÔNG giảm xuống — detector nhận diện nhầm vật thể nếu < 60
+quality:
+  blur_threshold: 3.0
+  eye_close_threshold: 0.10
+  motion_blur_check: false
+  max_pitch_deg: 80.0
+  max_roll_deg: 60.0
+selection:
+  min_embedding_similarity: 0.05
+```
+
+**Cảnh báo quan trọng — min_face_size**:
+- Đã thử giảm `min_face_size` xuống 20 và 40 để bắt nhiều frame hơn → thất bại
+- Nguyên nhân: Khi threshold thấp, detector bắt noise/background face nhỏ → FaceTracker init nhầm identity → không track được face thật
+- Kết luận: **Giữ min_face_size: 60**, chấp nhận ít frame hơn, chất lượng tốt hơn
+
+**Debug scripts** (không thuộc pipeline chính):
+- `debug_pipeline.py` — trace lý do reject từng frame qua quality filter
+- `debug_crops.py` — lưu face crop vào `data/debug_crops/` kèm sharpness value
+
+**Kết quả chạy thực tế** (2026-06-29 14:16–14:19):
+- Sync: 67 cặp frame từ 2 camera
+- Quality frames: **11** (từ 134 frames)
+- Selected: 4 frames/camera = 8 frames tổng
+- Pairs: 36 (24 within + 12 cross-camera)
+- DUSt3R: 11,876 điểm 3D, focal range 639–1400 px, 8 cameras
+- Post-process: 273 điểm sau filtering
+- Mesh Poisson: **2177 triangles, 1150 vertices**
+- Texture: 100% vertices colored
+- Output: `data/output/` — `face_pointcloud.ply`, `face_mesh.obj`, `face_mesh.ply`, `face_mesh.glb`, `cameras.json`
+- Tổng thời gian: **152.8 giây**
+
+---
+
+### [2026-06-29] — Cải tiến #1: Tăng mật độ point cloud + dọn mesh components
+
+**Context**: Bottleneck #1 (point cloud thưa: 273 điểm, mesh gần phẳng). Thực hiện trên dual-camera video thực (`data/videos/*.mov`).
+
+**Thay đổi**:
+1. `config.yaml → dust3r.global_align.min_conf_thr`: **3.0 → 1.5** (da mặt textureless → confidence thấp → trước đây bị over-prune)
+2. `config.yaml → pointcloud.stat_outlier_std`: **2.0 → 3.0** (bớt aggressive cho sparse cloud)
+3. `config.yaml → pointcloud.enable_radius_outlier`: **false** (radius pass quá strict cho face) — thêm flag mới ở `PointCloudProcessor` + map trong `main.py`
+4. `reconstruction/mesh.py`: thêm `_remove_small_components(min_component_ratio=0.05)` — loại connected components < 5% component lớn nhất (dọn noise blob từ Poisson). Wire qua `config.yaml → mesh.min_component_ratio` + `main.py`.
+5. `mesh.py reconstruct()`: **đảo thứ tự** → `_clean` trước, `_remove_small_components` cuối (geometry step cuối cùng), rồi recompute normals → không còn sliver 2-tri sót lại.
+
+**Kết quả (BEFORE → AFTER, đo trên cùng 2 video)**:
+| Metric | BEFORE | AFTER |
+|---|---|---|
+| Raw 3D points (global align) | 11,876 | **1,059,004** (min_conf 3.0→1.5) |
+| Processed point cloud | 273 | **10,844** (~40×) |
+| Mesh triangles | 2,177 | **33,266** (~15×) |
+| Mesh vertices | 1,150 | 16,847 |
+| Mesh bbox Z-extent (độ sâu 3D) | **0.003** (gần phẳng) | **0.069** (cong 3D thật) |
+| Connected components | 1 (phẳng) | 2 sạch (mặt + vùng mũi), specks đã loại |
+| Texture coverage | 100% | 95.7% |
+| Thời gian | 152.8s | ~145s |
+
+**Đánh giá (Rule 2)**:
+- 👍 **Tốt**: BEFORE mesh có Z-extent chỉ 0.003 = gần như tấm phẳng (273 điểm không đủ tạo depth). AFTER Z/X ≈ 0.37 → độ cong khuôn mặt thực. Density tăng 40×, mesh chi tiết 15×. Đây là cải thiện chất lượng *thực*, không chỉ con số.
+- 👍 Component cleanup giữ đúng cấu trúc thật (mặt + vùng mũi lồi) và chỉ loại đốm nhiễu — kiểm chứng bằng phân tích centroid/extent (comp#1 nằm ở +z chính giữa = mũi, KHÔNG phải floater → không dùng "keep-largest-only").
+- ⚠️ **Chưa tốt — Known Issue mới**: Mesh mặt bị **tách 2 components rời** (sheet sau + bulge trước, cách ~0.04). Nghi do **double-surface từ lệch cross-camera** hoặc gap trong sparse cloud khiến Poisson không nối liền. Texture giảm nhẹ 100%→95.7% (nhiều điểm hơn ở rìa không project được).
+- 📌 **Hướng tiếp**: (a) tăng `poisson_depth` hoặc nâng density vùng mũi để nối liền 2 components; (b) điều tra double-surface — có thể cần lọc pair cross-camera bằng confidence overlap; (c) `max_frames 200` vẫn chỉ phủ ~20s đầu video → tăng để có yaw coverage rộng hơn.
+
+---
+
+### [2026-06-29] — Build verification & document sync (clean baseline)
+
+**Context**: Trước khi cải tiến point cloud density, thiết lập một nền sạch: verify toàn bộ build + đồng bộ README ↔ CLAUDE.md ↔ config.yaml ↔ requirements.txt.
+
+**Môi trường thực tế (verified)**:
+- Python **3.10.11** (`C:\Users\Admin\AppData\Local\Programs\Python\Python310`) — KHÔNG phải 3.11 như docs cũ ghi
+- torch **2.5.1+cu121**, CUDA available = True, GPU = **NVIDIA RTX 4050 Laptop (6 GB)**
+- onnxruntime **1.23.2** với providers `[TensorRT, CUDA, CPU]` → InsightFace chạy GPU OK
+- Deps OK: numpy 2.2.6, cv2 4.13.0, open3d 0.19.0, insightface 1.0.1, trimesh 4.12.2, scipy 1.15.3
+
+**Build verification results**:
+- ✅ Import 22/22 module project — không có circular import
+- ✅ DUSt3R official API import OK (`inference`, `AsymmetricCroCo3DStereo`, `make_pairs`, `global_aligner`)
+- ✅ config.yaml parse OK (13 nhóm key)
+- ✅ CLI `main.py --help` OK
+- ✅ **pytest: 77/77 pass** (~2.4s, không cần GPU/checkpoint)
+
+**Đã sửa (doc/dep drift)**:
+1. README.md + requirements.txt: Python 3.11 → **3.10** (khớp thực tế)
+2. README config table: `blur_threshold` 80.0 → **3.0** (khớp config); thêm dòng `min_face_size: 60` (kèm cảnh báo không hạ thấp), `video.max_frames`, `min_conf_thr`
+3. pytest chưa cài & không có trong requirements → cài + thêm vào requirements.txt mục "Dev / testing"; README test section thêm bước `pip install pytest`
+
+**Lessons learned**:
+- Docs ban đầu (README) phản ánh *thiết kế gốc*, không phải config sau debug. CLAUDE.md là nguồn đáng tin hơn về config thực tế. Đã đồng bộ README khớp config.yaml.
+- `video.max_frames` (200, cap extraction) và `selection.max_total_frames` (40, cap selection) là **2 tham số khác nhau** — không mâu thuẫn như tưởng ban đầu.
+
+---
+
+## Known Issues & Notes
+- **RoPE2D CUDA chưa compile** (warning khi import DUSt3R: *"cannot find cuda-compiled version of RoPE2D, using a slow pytorch version instead"*). DUSt3R dùng fallback PyTorch chậm cho positional encoding → inference chậm hơn. Fix: compile curope extension trong `D:\congviec\dust3r\croco\models\curope\` (`python setup.py build_ext --inplace`, cần CUDA toolkit + MSVC). Không ảnh hưởng độ chính xác, chỉ tốc độ.
+- `torch.cuda.amp.autocast(...)` deprecated FutureWarning từ `dust3r/cloud_opt/base_opt.py:275` — thuộc code DUSt3R upstream, không sửa ở wrapper.
+- DUSt3R phải được cài thủ công từ GitHub (không có trên PyPI chính thức)
+- `onnxruntime-gpu` cần CUDA toolkit matching với PyTorch CUDA version
+- Open3D viewer (`visualization/viewer.py`) cần GUI environment; dùng headless flag cho server
+- Texture mapping dùng phương pháp projection đơn giản; có thể nâng cấp lên UV unwrapping
+- UnicodeEncodeError với ký tự `→` trong log trên Windows CP1252 — cosmetic only, không ảnh hưởng output
+- ~~**Point cloud thưa** (11,876 → 273 điểm, 97.7% loại)~~ — ✅ **ĐÃ FIX** [2026-06-29, Cải tiến #1]: `min_conf_thr 3.0→1.5` + `stat_outlier_std 2.0→3.0` + tắt `radius_outlier` → **273 → 10,844 điểm**, mesh 2,177 → 33,266 tris. Xem change log.
+- **Mesh tách 2 components rời** (mới, sau Cải tiến #1): mặt bị tách thành sheet sau (84%) + bulge trước/vùng mũi (16%), cách ~0.04 đơn vị. Nghi do double-surface từ lệch cross-camera hoặc gap sparse cloud → Poisson không nối liền. Component cleanup (`min_component_ratio=0.05`) giữ cả 2 (đều là geometry thật) nhưng KHÔNG nối liền. Hướng fix: tăng `poisson_depth`, nâng density vùng mũi, hoặc lọc pair cross-camera bằng confidence overlap.
+- **Focal range 639–1400px** từ 8 cameras: biến động lớn → một số cameras có intrinsics estimate không chính xác (paper: DUSt3R không enforce intrinsics đồng nhất)
+- **DUSt3R không train trên face data** → confidence thấp hơn so với scene/object training — đây là limitation cơ bản, không phải bug
+- **Scale ambiguity** (paper): mọi reconstruction chỉ đúng đến unknown scale — `cameras.json` là relative scale, không phải mm tuyệt đối
+
+## Planned Extensions
+- [ ] Thay DUSt3R bằng MASt3R (implement StereoModel Protocol)
+- [ ] Multi-person support (hiện chỉ track 1 người)
+- [ ] Video stabilization trước extraction
+- [ ] Neural texture synthesis
+
+## Ý tưởng cải tiến (từ thực nghiệm + paper insights)
+
+### Ưu tiên cao — bottleneck hiện tại
+
+**1. Hạ min_conf_thr để giữ nhiều điểm hơn** — ✅ **ĐÃ LÀM** [2026-06-29]
+- `min_conf_thr: 3.0 → 1.5` → raw points 11,876 → **1,059,004**. Vượt xa kỳ vọng.
+
+**2. Nới lỏng statistical outlier removal** — ✅ **ĐÃ LÀM** [2026-06-29]
+- `stat_outlier_std: 2.0 → 3.0` + tắt `radius_outlier` (`enable_radius_outlier: false`) → processed cloud 273 → **10,844** (vượt mục tiêu ≥2000).
+
+**3. Tăng max_frames và xử lý toàn bộ video**
+- Hiện: `max_frames: 200` + video 300s @ 10fps → chỉ lấy 20s đầu
+- **Fix**: tăng `max_frames: 600-800` để bắt toàn bộ video
+- Kỳ vọng: từ 11 quality frames lên 30-50+ → nhiều pairs → reconstruction tốt hơn
+
+**4. Tăng yaw diversity**
+- Video thực tế chỉ có yaw range [-23°, +23°] — thiếu góc nghiêng
+- DUSt3R xử lý tốt ngay cả nearly 180° viewpoint (paper Fig. 8, CO3D motorcycle)
+- **Hướng dẫn quay**: người dùng cần xoay mặt ít nhất từ -45° đến +45°
+
+### Ưu tiên trung bình — cải thiện chất lượng
+
+**5. Dùng depth từ z-coordinate thay pointcloud thưa**
+- Paper Eq. 8: `D^1_{i,j} = X^{1,1}_{i,j,2}` — depth chính là z của pointmap
+- Có thể dùng depth map từ tất cả 8 frames, reproject và merge → dense point cloud hơn
+- Không cần đợi global alignment filter: dùng raw depth từ inference output
+
+**6. Pair filtering bằng confidence overlap**
+- Paper: có thể filter pairs trong scene graph bằng average confidence
+- Hiện dùng `scene_graph: "complete"` (tốt cho 8 frames)
+- Khi có >20 frames: nên dùng "swin" (sliding window) hoặc lọc bằng confidence
+
+**7. UV unwrapping thay projection**
+- Texture hiện dùng simple projection → seam artifacts
+- Chuyển sang proper UV unwrapping
+
+**8. Multi-scale face detection**
+- Khi face nhỏ (60-90px), zoom-in vùng mặt từ frame trước → detect tốt hơn
+- Adaptive blur threshold theo face size
+
+### Định hướng dài hạn
+
+**9. MASt3R thay DUSt3R**
+- MASt3R (Matching And Stereo 3D Reconstruction) = DUSt3R + explicit point matching
+- Cho depth chính xác hơn với face vì biết match points giữa các view
+- API tương thích — implement `StereoModel` Protocol trong `dust3r_module/infer_pair.py`
+
+**10. NeRF/3DGS fine-tuning**
+- Sau mesh từ DUSt3R → dùng làm initialization cho NeRF hoặc 3D Gaussian Splatting
+- Render photo-realistic ở bất kỳ góc nào
+- Paper gợi ý: DUSt3R output → NeRF init đã được dùng trong nhiều paper follow-up
+
+**11. Finetune DUSt3R trên face data**
+- Paper train trên 8.5M pairs nhưng KHÔNG có face-specific data
+- Face có đặc điểm riêng: symmetric, textureless skin, nhiều fine detail (mắt, môi, tóc)
+- Finetune với face dataset (FaceScape, FFHQ-3D, Basel Face Model) → confidence map tốt hơn cho face
+- Yêu cầu: GT depth maps từ face dataset (RGBD scanner)
+
+**12. Khai thác scale normalization**
+- Paper: z = norm(X^{1,1}, X^{2,1}) = average norm của tất cả valid points
+- Reconstruction chỉ đúng đến unknown scale — cần reference object (điện thoại, khoảng cách biết trước) để calibrate scale tuyệt đối
+- Cho face: dùng inter-pupillary distance (~63mm) làm scale reference

@@ -1,0 +1,118 @@
+################################################################################
+# Face3D - 3D Face Reconstruction Pipeline Configuration
+################################################################################
+
+# ---- Video Input ----
+video:
+  fps_extract: 10              # Frame extraction rate: 5, 10, or 15
+  max_frames: 600              # Maximum frames per video (raised 200->600: was only covering 20s of 300s video)
+  sync_tolerance_ms: 30        # Max timestamp diff (ms) for dual-camera sync
+  supported_formats:
+    - mp4
+    - avi
+    - mov
+    - mkv
+
+# ---- Face Detection / InsightFace ----
+face:
+  det_size: [640, 640]         # InsightFace detector input resolution
+  crop_size: 512               # Output face crop size (pixels) — DUSt3R input
+  face_margin: 0.20            # Expand bbox by this fraction (0.20 = 20%)
+  confidence_threshold: 0.65   # Minimum detection confidence score
+  min_face_size: 60            # Minimum face size in pixels to consider
+  model_name: "buffalo_l"      # InsightFace model pack: buffalo_l, buffalo_m, buffalo_s
+
+# ---- Frame Quality Filters ----
+quality:
+  blur_threshold: 3.0          # Laplacian variance; lowered for small faces in wide-angle cams
+  eye_close_threshold: 0.10    # Eye aspect ratio; below = closed eye (rejected)
+  motion_blur_check: false     # Disabled: cross-camera interleaving gives false positives
+  max_pitch_deg: 80.0          # Maximum pitch (up/down) in degrees
+  max_roll_deg: 60.0           # Maximum roll (tilt) in degrees
+
+# ---- Frame Selection (Pose Diversity) ----
+selection:
+  min_yaw_diff_deg: 10.0       # Minimum yaw separation between selected frames
+  target_yaws_deg:             # Target yaw angles to sample (degrees)
+    - -90.0
+    - -60.0
+    - -45.0
+    - -30.0
+    - -15.0
+    - 0.0
+    - 15.0
+    - 30.0
+    - 45.0
+    - 60.0
+    - 90.0
+  max_frames_per_bin: 3        # Max frames per yaw bin
+  max_total_frames: 40         # Hard cap on total selected frames
+  min_embedding_similarity: 0.05  # Lowered: tiny face crops have poor embedding quality
+
+# ---- DUSt3R 3D Reconstruction ----
+dust3r:
+  # Model: null = load from HuggingFace; or local path to .pth file
+  checkpoint_path: null
+  model_name: "DUSt3R_ViTLarge_BaseDecoder_512_dpt"
+  image_size: 512              # Input resolution for DUSt3R
+  device: "auto"               # auto | cuda | cpu
+  batch_size: 1                # Inference batch size per pair
+
+  global_align:
+    niter: 300                 # Global alignment optimization iterations
+    schedule: "cosine"         # LR schedule: cosine | linear
+    lr: 0.01                   # Learning rate
+    init: "mst"                # Init method: mst | known_poses | flat
+    min_conf_thr: 1.5          # Min confidence (DUSt3R C=1+exp(g)>1). Lowered 3.0->1.5: face skin is textureless -> low conf -> was over-pruned. See CLAUDE.md.
+
+# ---- Pair Generation ----
+pairs:
+  min_angle_diff: 10.0         # Min yaw diff between frames in a pair (degrees)
+  max_pairs: 60                # Maximum number of pairs to generate
+  scene_graph: "complete"      # DUSt3R scene graph: complete | swin | logwin | oneref
+
+# ---- Point Cloud Post-Processing ----
+pointcloud:
+  voxel_size: 0.002            # Voxel downsampling size (meters)
+  stat_outlier_nb: 20          # Neighbors for statistical outlier removal
+  stat_outlier_std: 3.0        # Std ratio. Raised 2.0->3.0: less aggressive for sparse face clouds (was removing 97.7%).
+  enable_radius_outlier: false # Radius pass too strict for sparse face clouds -> disabled. Set true for dense scenes.
+  radius_outlier_nb: 16        # Min points within radius for radius outlier removal
+  radius_outlier_radius: 0.005 # Search radius (meters)
+
+# ---- Normal Estimation ----
+normal:
+  search_radius: 0.1           # Radius for normal estimation
+  max_nn: 30                   # Max nearest neighbors
+
+# ---- Poisson Mesh Reconstruction ----
+mesh:
+  poisson_depth: 9             # Octree depth (8–12 recommended for faces)
+  poisson_scale: 1.1           # Scale factor for surface trimming
+  min_triangle_count: 1000     # Discard meshes with fewer triangles
+  min_component_ratio: 0.05    # Drop connected components < 5% of largest (removes floating noise blobs)
+
+# ---- Texture Mapping ----
+texture:
+  texture_size: 2048           # Output texture atlas resolution (pixels)
+  blending: "weighted"         # Blending mode: weighted | simple
+
+# ---- Output ----
+output:
+  folder: "output"             # Output directory path
+  save_ply: true
+  save_obj: true
+  save_glb: true
+  save_camera_poses: true
+  save_intrinsics: true
+
+# ---- CUDA ----
+cuda:
+  enabled: true                # Enable CUDA if available
+  device_id: 0                 # GPU device ID
+
+# ---- Logging ----
+logging:
+  level: "INFO"                # DEBUG | INFO | WARNING | ERROR
+  log_file: "output/face3d.log"
+  console: true

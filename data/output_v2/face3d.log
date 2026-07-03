@@ -1,0 +1,4 @@
+2026-06-29 14:51:51 | INFO     | httpx                          | HTTP Request: HEAD https://huggingface.co/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/resolve/main/config.json "HTTP/1.1 307 Temporary Redirect"
+2026-06-29 14:51:51 | WARNING  | huggingface_hub.utils._http    | Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+2026-06-29 14:51:51 | INFO     | httpx                          | HTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3/config.json "HTTP/1.1 200 OK"
+2026-06-29 14:51:54 | INFO     | httpx                          | HTTP Request: HEAD https://huggingface.co/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/resolve/main/model.safetensors "HTTP/1.1 302 Found"
