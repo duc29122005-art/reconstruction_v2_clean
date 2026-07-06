@@ -633,3 +633,13 @@ Video(s)
 - First production target: FLAME canonical topology + MICA neutral identity initialization + 3DDFA-V2 or MediaPipe for fast pose/landmarks + optional DECA/EMOCA for expression/detail priors.
 - Use DUSt3R as geometry/camera prior, not final topology. Prefer MASt3R for better correspondences when integrated; evaluate VGGT as a later backend for multi-view camera/depth/point-track prediction.
 - Keep backend adapters replaceable so the pipeline is independent of DUSt3R, MASt3R, VGGT, FLAME, or any single face model.
+
+**Implementation pass #1**:
+
+- Added `docs/ekyc_style_reconstruction_plan.md` to store the staged implementation plan outside chat history.
+- Added `observations/face_observation.py` for rich per-frame face evidence: bbox, crops, landmarks, embedding, pose, quality, occlusion/visibility proxies, region ID, provenance, and assigned identity.
+- Added `identity/observation_store.py` for multi-identity grouping. It uses embedding similarity when available and only falls back to IoU/temporal matching when embeddings are unavailable, avoiding bbox-only overrides when embeddings disagree.
+- Added `video/coverage_selector.py` for per-identity coverage-aware observation selection across frontal, yaw-left, yaw-right, upper-face, and lower-face evidence.
+- Added `fusion/identity_geometry_state.py` as a persistent per-vertex identity geometry state with confidence, variance, visibility count, last updated frame, source observation ID, and coarse semantic regions.
+- Added `tests/test_identity_observations.py` covering observation metadata, identity association, IoU fallback, coverage-aware selection, and geometry-state updates.
+- The current CLI path is not switched yet. These modules are the integration foundation for replacing the single-largest-face tracker flow safely in a later pass.

@@ -175,6 +175,7 @@ Face3D/
 │   ├── video_loader.py         # Open video files (mp4/avi/mov/mkv)
 │   ├── extract_frames.py       # Extract frames at N FPS
 │   ├── frame_selector.py       # Select diverse frames by head pose
+│   ├── coverage_selector.py    # Select per-identity observations by pose/region coverage
 │   └── sync_video.py           # Synchronize dual-camera timestamps
 ├── face_analysis/              # InsightFace wrappers
 │   ├── detector.py             # Detection + 106-pt landmarks + embedding
@@ -182,12 +183,17 @@ Face3D/
 │   ├── embedding.py            # Embedding comparison utilities
 │   ├── tracker.py              # Identity tracking across frames
 │   └── quality.py              # Blur / eye-close / pose quality filter
+├── observations/
+│   └── face_observation.py     # Rich per-frame face observation records
+├── identity/
+│   └── observation_store.py    # Multi-identity observation grouping
 ├── enhancement/
 │   └── face_enhancer.py        # Deterministic crop enhancement for tiny faces
 ├── face_template/
 │   └── face_model.py           # Canonical face template fallback
 ├── fusion/
-│   └── geometry_fusion.py      # Template-space residual geometry fusion
+│   ├── geometry_fusion.py      # Template-space residual geometry fusion
+│   └── identity_geometry_state.py # Persistent per-vertex identity fusion state
 ├── evaluation/
 │   └── reconstruction_metrics.py # Mesh/point-cloud quality report
 ├── dust3r_module/              # DUSt3R wrappers
@@ -213,7 +219,11 @@ Face3D/
 │   ├── test_video.py
 │   ├── test_face_analysis.py
 │   ├── test_dust3r.py
-│   └── test_reconstruction.py
+│   ├── test_reconstruction.py
+│   ├── test_template_fusion.py
+│   └── test_identity_observations.py
+├── docs/
+│   └── ekyc_style_reconstruction_plan.md # Implementation plan for multi-observation reconstruction
 ├── output/                     # Default output directory
 ├── main.py                     # CLI entry point
 ├── requirements.txt
