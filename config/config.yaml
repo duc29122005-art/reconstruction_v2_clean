@@ -2,6 +2,10 @@
 # Face3D - 3D Face Reconstruction Pipeline Configuration
 ################################################################################
 
+# ---- Pipeline Mode ----
+pipeline:
+  mode: "template_fusion"       # template_fusion | dust3r_poisson
+
 # ---- Video Input ----
 video:
   fps_extract: 10              # Frame extraction rate: 5, 10, or 15
@@ -21,6 +25,17 @@ face:
   confidence_threshold: 0.65   # Minimum detection confidence score
   min_face_size: 60            # Minimum face size in pixels to consider
   model_name: "buffalo_l"      # InsightFace model pack: buffalo_l, buffalo_m, buffalo_s
+
+# ---- Small Face Enhancement ----
+enhancement:
+  enabled: true                 # Deterministic local enhancement for tiny crops
+  method: "opencv_detail"       # opencv_detail | none
+  target_size: 512              # Keep equal to DUSt3R image_size unless experimenting
+  clahe_clip_limit: 2.0
+  clahe_grid_size: 8
+  unsharp_amount: 0.45
+  unsharp_sigma: 1.0
+  denoise: true
 
 # ---- Frame Quality Filters ----
 quality:
@@ -96,6 +111,38 @@ mesh:
 texture:
   texture_size: 2048           # Output texture atlas resolution (pixels)
   blending: "weighted"         # Blending mode: weighted | simple
+  use_aligned_crop_colors: true # Texture template vertices from aligned/enhanced face crops
+  save_uv_texture: true        # Export Blender-friendly OBJ + MTL + PNG UV texture
+  max_aligned_texture_frames: 12
+  project_after_template_fusion: false  # Keep false until DUSt3R pose convention is verified
+
+# ---- Canonical Face Template ----
+template:
+  rows: 96
+  cols: 72
+  width_mm: 150.0              # Overall face width prior for inspectable scale
+  height_mm: 210.0             # Overall face height prior
+  depth_mm: 58.0               # Base convex face depth prior
+  nose_height_mm: 24.0
+  eye_socket_depth_mm: 5.0
+  mouth_relief_mm: 3.0
+
+# ---- Template Geometry Fusion ----
+fusion:
+  knn: 8
+  max_neighbor_distance_mm: 28.0
+  residual_blend: 0.55
+  tangential_blend: 0.20
+  max_displacement_mm: 18.0
+  min_points: 500
+  smoothing_iterations: 0
+
+# ---- Reconstruction Evaluation ----
+evaluation:
+  min_vertices: 1500
+  min_triangles: 2500
+  min_depth_width_ratio: 0.12
+  min_template_coverage: 0.15
 
 # ---- Output ----
 output:

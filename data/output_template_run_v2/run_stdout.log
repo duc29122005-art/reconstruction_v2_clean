@@ -1,0 +1,166 @@
+2026-07-03 15:10:15 | INFO     | face3d.main                    | Face3D — 3D Face Reconstruction Pipeline
+2026-07-03 15:10:15 | INFO     | face3d.main                    | Config: config/config.yaml
+2026-07-03 15:10:21 | INFO     | face3d.main                    | Device: cuda:0
+2026-07-03 15:10:21 | INFO     | __main__                       | ============================================================
+2026-07-03 15:10:21 | INFO     | __main__                       | STEP 1 — Loading video: data/videos/WIN_20260626_14_52_42_Pro.mp4
+2026-07-03 15:10:21 | INFO     | video.video_loader             | Loading video: D:\congviec\reconstruction\data\videos\WIN_20260626_14_52_42_Pro.mp4
+2026-07-03 15:10:21 | INFO     | video.video_loader             |   VideoInfo(path='WIN_20260626_14_52_42_Pro.mp4', 1280×720 @ 30.05 fps, 365 frames, 12.1s, codec='h264')
+2026-07-03 15:10:21 | INFO     | __main__                       |   VideoInfo(path='WIN_20260626_14_52_42_Pro.mp4', 1280×720 @ 30.05 fps, 365 frames, 12.1s, codec='h264')
+2026-07-03 15:10:21 | INFO     | __main__                       | STEP 2 — Extracting frames...
+2026-07-03 15:10:21 | INFO     | video.extract_frames           | Extracting frames: target_fps=10, src_fps=30.1, step=3, start=0, end=None, max=600
+2026-07-03 15:10:24 | INFO     | video.extract_frames           | Extracted 122 frames from WIN_20260626_14_52_42_Pro.mp4.
+2026-07-03 15:10:24 | INFO     | __main__                       |   Extracted 122 frames.
+2026-07-03 15:10:24 | INFO     | __main__                       | STEP 3 — Running InsightFace (detection + tracking + quality)...
+2026-07-03 15:10:24 | INFO     | face_analysis.detector         | Running InsightFace: model=buffalo_l, det_size=(640, 640), gpu=True.
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1', 'sdpa_kernel': '0', 'fuse_conv_bias': '0'}, 'CPUExecutionProvider': {}}
+find model: C:\Users\Admin/.insightface\models\buffalo_l\1k3d68.onnx landmark_3d_68 ['None', 3, 192, 192] 0.0 1.0
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1', 'sdpa_kernel': '0', 'fuse_conv_bias': '0'}, 'CPUExecutionProvider': {}}
+find model: C:\Users\Admin/.insightface\models\buffalo_l\2d106det.onnx landmark_2d_106 ['None', 3, 192, 192] 0.0 1.0
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1', 'sdpa_kernel': '0', 'fuse_conv_bias': '0'}, 'CPUExecutionProvider': {}}
+find model: C:\Users\Admin/.insightface\models\buffalo_l\det_10g.onnx detection [1, 3, '?', '?'] 127.5 128.0
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1', 'sdpa_kernel': '0', 'fuse_conv_bias': '0'}, 'CPUExecutionProvider': {}}
+find model: C:\Users\Admin/.insightface\models\buffalo_l\genderage.onnx genderage ['None', 3, 96, 96] 0.0 1.0
+Applied providers: ['CUDAExecutionProvider', 'CPUExecutionProvider'], with options: {'CUDAExecutionProvider': {'device_id': '0', 'has_user_compute_stream': '0', 'cudnn_conv1d_pad_to_nc1d': '0', 'user_compute_stream': '0', 'gpu_external_alloc': '0', 'gpu_mem_limit': '18446744073709551615', 'enable_cuda_graph': '0', 'gpu_external_free': '0', 'gpu_external_empty_cache': '0', 'arena_extend_strategy': 'kNextPowerOfTwo', 'cudnn_conv_algo_search': 'EXHAUSTIVE', 'do_copy_in_default_stream': '1', 'cudnn_conv_use_max_workspace': '1', 'tunable_op_enable': '0', 'tunable_op_tuning_enable': '0', 'tunable_op_max_tuning_duration_ms': '0', 'enable_skip_layer_norm_strict_mode': '0', 'prefer_nhwc': '0', 'use_ep_level_unified_stream': '0', 'use_tf32': '1', 'sdpa_kernel': '0', 'fuse_conv_bias': '0'}, 'CPUExecutionProvider': {}}
+find model: C:\Users\Admin/.insightface\models\buffalo_l\w600k_r50.onnx recognition ['None', 3, 112, 112] 127.5 127.5
+set det-size: (640, 640)
+2026-07-03 15:10:26 | INFO     | face_analysis.detector         | InsightFace model loaded successfully.
+2026-07-03 15:10:26 | INFO     | face_analysis.detector         | FaceDetector warmup complete (model: buffalo_l).
+2026-07-03 15:10:27 | INFO     | face_analysis.tracker          | FaceTracker initialized. det_score=0.80, yaw=-30.1°.
+2026-07-03 15:10:33 | INFO     | __main__                       |   121 quality frames after filtering.
+2026-07-03 15:10:33 | INFO     | __main__                       | STEP 4 — Selecting diverse frames...
+2026-07-03 15:10:33 | INFO     | video.frame_selector           | Selecting frames from 121 candidates.
+2026-07-03 15:10:33 | INFO     | video.frame_selector           | Selected 9 frames | yaw range: [-55°, 55°].
+2026-07-03 15:10:33 | INFO     | __main__                       |   Selected 9 frames | yaw [-55°, 55°].
+2026-07-03 15:10:33 | INFO     | __main__                       | STEP 5 — Generating image pairs...
+2026-07-03 15:10:33 | INFO     | dust3r_module.pair_generator   | Generating pairs: n_frames=9, scene_graph='complete', min_angle_diff=10.0°, max_pairs=60.
+2026-07-03 15:10:33 | INFO     | dust3r_module.pair_generator   |   36 valid pairs before capping (from 36 candidates).
+2026-07-03 15:10:33 | INFO     | dust3r_module.pair_generator   | Generated 36 pairs.
+2026-07-03 15:10:33 | INFO     | __main__                       |   36 pairs generated.
+2026-07-03 15:10:33 | INFO     | __main__                       | STEP 6 — Running DUSt3R...
+Warning, cannot find cuda-compiled version of RoPE2D, using a slow pytorch version instead
+2026-07-03 15:10:34 | INFO     | dust3r_module.infer_pair       | Loading DUSt3R model...
+2026-07-03 15:10:34 | INFO     | dust3r_module.infer_pair       |   From HuggingFace: naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt
+2026-07-03 15:10:34 | DEBUG    | httpcore.connection            | connect_tcp.started host='huggingface.co' port=443 local_address=None timeout=10 socket_options=None
+2026-07-03 15:10:34 | DEBUG    | httpcore.connection            | connect_tcp.complete return_value=<httpcore._backends.sync.SyncStream object at 0x000001CDE5DD2770>
+2026-07-03 15:10:34 | DEBUG    | httpcore.connection            | start_tls.started ssl_context=<ssl.SSLContext object at 0x000001CD6EB2EF40> server_hostname='huggingface.co' timeout=10
+2026-07-03 15:10:34 | DEBUG    | httpcore.connection            | start_tls.complete return_value=<httpcore._backends.sync.SyncStream object at 0x000001CDE5DD26B0>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_headers.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_headers.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_body.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_body.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_headers.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_headers.complete return_value=(b'HTTP/1.1', 307, b'Temporary Redirect', [(b'Content-Type', b'text/plain; charset=utf-8'), (b'Content-Length', b'286'), (b'Connection', b'keep-alive'), (b'Date', b'Fri, 03 Jul 2026 08:10:35 GMT'), (b'Location', b'/api/resolve-cache/models/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3/config.json?%2Fnaver%2FDUSt3R_ViTLarge_BaseDecoder_512_dpt%2Fresolve%2Fmain%2Fconfig.json=&etag=%221c84c837b5c1a57aa27c580e7c09cf314679874e%22'), (b'X-Powered-By', b'huggingface-moon'), (b'X-Request-Id', b'Root=1-6a476e7b-6f5d5ea06ad4f3ab4367fff1;d9c27b04-a8aa-4ace-9363-99de3323eea0'), (b'RateLimit', b'"resolvers";r=2999;t=177'), (b'RateLimit-Policy', b'"fixed window";"resolvers";q=3000;w=300'), (b'cross-origin-opener-policy', b'same-origin'), (b'Referrer-Policy', b'strict-origin-when-cross-origin'), (b'Access-Control-Max-Age', b'86400'), (b'Access-Control-Allow-Origin', b'https://huggingface.co'), (b'Vary', b'Origin, Accept'), (b'Access-Control-Expose-Headers', b'X-Repo-Commit,X-Request-Id,X-Error-Code,X-Error-Message,X-Total-Count,ETag,Link,Accept-Ranges,Content-Range,X-Linked-Size,X-Linked-ETag,X-Xet-Hash'), (b'X-Repo-Commit', b'61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3'), (b'Accept-Ranges', b'bytes'), (b'X-Hub-Cache', b'HIT'), (b'Content-Disposition', b'inline; filename*=UTF-8\'\'config.json; filename="config.json";'), (b'Content-Security-Policy', b"default-src 'none'; sandbox"), (b'X-Linked-ETag', b'"1c84c837b5c1a57aa27c580e7c09cf314679874e"'), (b'X-Cache', b'Miss from cloudfront'), (b'Via', b'1.1 55b5d993ba4aacbd3b08c4136f3f8b34.cloudfront.net (CloudFront)'), (b'X-Amz-Cf-Pop', b'HAN50-P2'), (b'X-Amz-Cf-Id', b'6bTSxaz2Adu_WeqUyJvEWyhBeMtmdnKneQhnNjX2q0IWCY5L91MmXQ==')])
+2026-07-03 15:10:34 | INFO     | httpx                          | HTTP Request: HEAD https://huggingface.co/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/resolve/main/config.json "HTTP/1.1 307 Temporary Redirect"
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_body.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_body.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | response_closed.started
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | response_closed.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_headers.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_headers.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_body.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | send_request_body.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_headers.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_headers.complete return_value=(b'HTTP/1.1', 200, b'OK', [(b'Content-Type', b'text/plain; charset=utf-8'), (b'Content-Length', b'450'), (b'Connection', b'keep-alive'), (b'Date', b'Wed, 24 Jun 2026 13:01:53 GMT'), (b'ETag', b'"1c84c837b5c1a57aa27c580e7c09cf314679874e"'), (b'X-Powered-By', b'huggingface-moon'), (b'X-Request-Id', b'Root=1-6a3bd541-450ea7ee1f3919162800d5d9;17821e07-64d9-4809-8ecc-86f99c3943e3'), (b'RateLimit', b'"resolvers";r=2998;t=48'), (b'RateLimit-Policy', b'"fixed window";"resolvers";q=3000;w=300'), (b'cross-origin-opener-policy', b'same-origin'), (b'Referrer-Policy', b'strict-origin-when-cross-origin'), (b'Access-Control-Max-Age', b'86400'), (b'Access-Control-Allow-Origin', b'https://huggingface.co'), (b'Access-Control-Expose-Headers', b'X-Repo-Commit,X-Request-Id,X-Error-Code,X-Error-Message,X-Total-Count,ETag,Link,Accept-Ranges,Content-Range,X-Linked-Size,X-Linked-ETag,X-Xet-Hash'), (b'X-Repo-Commit', b'61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3'), (b'Accept-Ranges', b'bytes'), (b'X-Hub-Cache', b'MISS'), (b'Content-Disposition', b'inline; filename*=UTF-8\'\'config.json; filename="config.json";'), (b'Content-Security-Policy', b"default-src 'none'; sandbox"), (b'Vary', b'Origin'), (b'X-Cache', b'Hit from cloudfront'), (b'Via', b'1.1 55b5d993ba4aacbd3b08c4136f3f8b34.cloudfront.net (CloudFront)'), (b'X-Amz-Cf-Pop', b'HAN50-P2'), (b'X-Amz-Cf-Id', b'muaap2PO52N5-pshEm9po95zjuJrlWdw5yUkegJ1bRxqpnJLb0lMWA=='), (b'Age', b'760122')])
+2026-07-03 15:10:34 | INFO     | httpx                          | HTTP Request: HEAD https://huggingface.co/api/resolve-cache/models/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3/config.json "HTTP/1.1 200 OK"
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_body.started request=<Request [b'HEAD']>
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | receive_response_body.complete
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | response_closed.started
+2026-07-03 15:10:34 | DEBUG    | httpcore.http11                | response_closed.complete
+2026-07-03 15:10:37 | DEBUG    | httpcore.http11                | send_request_headers.started request=<Request [b'HEAD']>
+2026-07-03 15:10:37 | DEBUG    | httpcore.http11                | send_request_headers.complete
+2026-07-03 15:10:37 | DEBUG    | httpcore.http11                | send_request_body.started request=<Request [b'HEAD']>
+2026-07-03 15:10:37 | DEBUG    | httpcore.http11                | send_request_body.complete
+2026-07-03 15:10:37 | DEBUG    | httpcore.http11                | receive_response_headers.started request=<Request [b'HEAD']>
+2026-07-03 15:10:38 | DEBUG    | httpcore.http11                | receive_response_headers.complete return_value=(b'HTTP/1.1', 302, b'Found', [(b'Content-Type', b'text/plain; charset=utf-8'), (b'Content-Length', b'980'), (b'Connection', b'keep-alive'), (b'Date', b'Fri, 03 Jul 2026 08:10:39 GMT'), (b'Location', b'https://us.aws.cdn.hf.co/xet-bridge-us/66792500f8189e648c419fab/bf94133fc0313eeaf05eac87b5aa746b5a9b85797ce090a18665277409791a9e?user_id=public&response-content-disposition=inline%3B+filename*%3DUTF-8%27%27model.safetensors%3B+filename%3D%22model.safetensors%22%3B&X-Xet-Cas-Uid=public&Expires=1783069839&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy5hd3MuY2RuLmhmLmNvL3hldC1icmlkZ2UtdXMvNjY3OTI1MDBmODE4OWU2NDhjNDE5ZmFiL2JmOTQxMzNmYzAzMTNlZWFmMDVlYWM4N2I1YWE3NDZiNWE5Yjg1Nzk3Y2UwOTBhMTg2NjUyNzc0MDk3OTFhOWVcXD91c2VyX2lkPXB1YmxpYyZyZXNwb25zZS1jb250ZW50LWRpc3Bvc2l0aW9uPWlubGluZSUzQitmaWxlbmFtZSUyQSUzRFVURi04JTI3JTI3bW9kZWwuc2FmZXRlbnNvcnMlM0IrZmlsZW5hbWUlM0QlMjJtb2RlbC5zYWZldGVuc29ycyUyMiUzQiZYLVhldC1DYXMtVWlkPXB1YmxpYyIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiRXBvY2hUaW1lIjoxNzgzMDY5ODM5fX19XX0_&Signature=MEQCIFm4XX9zX1K8tYzF9B9VGB0j83zqdgbPHLo8PyU9VvHsAiAov3qZUN1Ztkprjj7-K4q7OhhIZyxYd7e3c3NDyd6NzA__&Key-Pair-Id=01KAYHXK2CBJSW0YZTMNXK9W1M'), (b'X-Powered-By', b'huggingface-moon'), (b'X-Request-Id', b'Root=1-6a476e7f-49ebbd125ff35d50465d0828;2e6cbb9e-bd0c-426a-a2be-64e815518c54'), (b'RateLimit', b'"resolvers";r=2998;t=173'), (b'RateLimit-Policy', b'"fixed window";"resolvers";q=3000;w=300'), (b'cross-origin-opener-policy', b'same-origin'), (b'Referrer-Policy', b'strict-origin-when-cross-origin'), (b'Access-Control-Max-Age', b'86400'), (b'Access-Control-Allow-Origin', b'https://huggingface.co'), (b'Vary', b'Origin, Accept'), (b'Access-Control-Expose-Headers', b'X-Repo-Commit,X-Request-Id,X-Error-Code,X-Error-Message,X-Total-Count,ETag,Link,Accept-Ranges,Content-Range,X-Linked-Size,X-Linked-ETag,X-Xet-Hash'), (b'X-Repo-Commit', b'61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3'), (b'Accept-Ranges', b'bytes'), (b'X-Hub-Cache', b'MISS'), (b'X-Linked-Size', b'2284790056'), (b'X-Linked-ETag', b'"7c300a89534113436bde52732d3151212bcbd90f0aa3c8d1496f86d84bfe4b42"'), (b'Cache-Control', b'no-store'), (b'X-Xet-Hash', b'bf94133fc0313eeaf05eac87b5aa746b5a9b85797ce090a18665277409791a9e'), (b'Link', b'<https://huggingface.co/api/models/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/xet-read-token/61c57447d7b0adc8a1a30b2b0adec7a8935aa2a3>; rel="xet-auth", <https://cas-server.xethub.hf.co/v1/reconstructions/bf94133fc0313eeaf05eac87b5aa746b5a9b85797ce090a18665277409791a9e>; rel="xet-reconstruction-info"'), (b'X-Cache', b'Miss from cloudfront'), (b'Via', b'1.1 55b5d993ba4aacbd3b08c4136f3f8b34.cloudfront.net (CloudFront)'), (b'X-Amz-Cf-Pop', b'HAN50-P2'), (b'X-Amz-Cf-Id', b'yl1EyuyIz-Ki_RgY4qyiBd7ESn5_3W_Q1TO49ur8bdcBBbHgFHx9MA==')])
+2026-07-03 15:10:38 | INFO     | httpx                          | HTTP Request: HEAD https://huggingface.co/naver/DUSt3R_ViTLarge_BaseDecoder_512_dpt/resolve/main/model.safetensors "HTTP/1.1 302 Found"
+2026-07-03 15:10:38 | DEBUG    | httpcore.http11                | receive_response_body.started request=<Request [b'HEAD']>
+2026-07-03 15:10:38 | DEBUG    | httpcore.http11                | receive_response_body.complete
+2026-07-03 15:10:38 | DEBUG    | httpcore.http11                | response_closed.started
+2026-07-03 15:10:38 | DEBUG    | httpcore.http11                | response_closed.complete
+2026-07-03 15:10:40 | INFO     | dust3r_module.infer_pair       | DUSt3R model ready on cuda:0.
+2026-07-03 15:10:40 | INFO     | dust3r_module.infer_pair       | DUSt3R model loaded (device=cuda:0).
+2026-07-03 15:10:40 | INFO     | dust3r_module.infer_pair       | Running DUSt3R on 9 images (scene_graph='complete', device=cuda:0).
+>> Loading a list of 9 images
+2026-07-03 15:10:42 | DEBUG    | PIL.Image                      | Importing PngImagePlugin
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0000.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0001.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0002.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0003.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0004.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0005.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0006.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0007.png with resolution 512x512 --> 512x384
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IHDR' 16 13
+2026-07-03 15:10:42 | DEBUG    | PIL.PngImagePlugin             | STREAM b'IDAT' 41 8192
+ - adding D:\Temp\dust3r_nrsu04zg\frame_0008.png with resolution 512x512 --> 512x384
+ (Found 9 images)
+>> Inference with model on 72 image pairs
+2026-07-03 15:11:10 | INFO     | __main__                       | STEP 7 — Global Alignment...
+2026-07-03 15:11:10 | DEBUG    | trimesh.util                   | searching for blender in: C:\WINDOWS\System32\OpenSSH\;C:\WINDOWS\System32\WindowsPowerShell\v1.0\;C:\Program Files\NVIDIA Corporation\NVIDIA App\NvDLISR;C:\Users\Admin\AppData\Local\Programs\Python\Python310\Lib\site-packages\cv2\../../x64/vc17/bin;C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v11.8\bin;C:\Users\Admin\AppData\Local\Programs\Python\Launcher\;C:\Users\Admin\AppData\Local\Programs\Antigravity IDE\bin;C:\Program Files\nodejs\;C:\Program Files\Common Files\Oracle\Java\javapath;C:\Program Files (x86)\Microsoft SQL Server\170\Tools\Binn\;C:\WINDOWS\system32;C:\Users\Admin\AppData\Local\Programs\Antigravity\bin;C:\Program Files\Git\cmd;c:\Users\Admin\.vscode\extensions\openai.chatgpt-26.623.81905-win32-x64\bin\windows-x86_64;C:\Program Files\Microsoft SQL Server\170\Tools\Binn\;C:\Program Files\Microsoft SQL Server\160\Tools\Binn\;C:\Users\Admin\AppData\Roaming\npm;D:\rtk\;C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\;C:\Users\Admin\.dotnet\tools;C:\Users\Admin\AppData\Local\GitHubDesktop\bin;C:\Program Files\Microsoft SQL Server\160\DTS\Binn\;C:\apache-maven-3.9.15\bin;C:\Program Files (x86)\Microsoft SQL Server\160\Tools\Binn\;C:\WINDOWS;C:\Users\Admin\AppData\Local\Programs\Python\Python310\;C:\Users\Admin\AppData\Local\Programs\Python\Python313\;C:\Users\Admin\AppData\Local\Programs\Microsoft VS Code\bin;C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v11.8\libnvvp;C:\Program Files\Docker\Docker\resources\bin;C:\Users\Admin\AppData\Local\Programs\Python\Python313\Scripts\;C:\Program Files\Java\jdk-21.0.10\bin;C:\Program Files (x86)\VMware\VMware Workstation\bin\;C:\WINDOWS\System32\Wbem;C:\Users\Admin\AppData\Local\Microsoft\WindowsApps;C:\ProgramData\Admin\GitHubDesktop\bin;C:\Users\Admin\AppData\Local\Programs\Python\Python310\Scripts\;D:\php;C:\Program Files\Microsoft SQL Server\170\DTS\Binn\;C:\Program Files\MySQL\MySQL Server 8.0\bin;C:\Program Files\NVIDIA Corporation\Nsight Compute 2022.3.0\;C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\180\Tools\Binn\;C:\Program Files\WindowsApps\Microsoft.PowerShell_7.6.3.0_x64__8wekyb3d8bbwe;C:\Users\Admin\.codex\tmp\arg0\codex-arg05HDTnF;C:\Program Files\dotnet\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\msys64\ucrt64\bin
+2026-07-03 15:11:10 | DEBUG    | trimesh.util                   | falling back to hashlib hashing: `pip install xxhash`for 50x faster cache checks
+2026-07-03 15:11:11 | INFO     | dust3r_module.global_alignment | Global Alignment: niter=300, schedule='cosine', lr=0.01, init='mst'.
+ init edge (2*,3*) score=np.float64(21.52022361755371)
+ init edge (0*,3) score=np.float64(17.566062927246094)
+ init edge (1*,3) score=np.float64(16.455795288085938)
+ init edge (1,7*) score=np.float64(11.470830917358398)
+ init edge (6*,3) score=np.float64(9.623889923095703)
+ init edge (1,4*) score=np.float64(17.115829467773438)
+ init edge (1,5*) score=np.float64(16.9033145904541)
+ init edge (8*,4) score=np.float64(7.314914703369141)
+ init loss = 0.011485353112220764
+Global alignement - optimizing for:
+['pw_poses', 'im_depthmaps', 'im_poses', 'im_focals']
+2026-07-03 15:11:53 | INFO     | dust3r_module.global_alignment | Global alignment done: loss=0.0044, elapsed=41.9s.
+2026-07-03 15:11:53 | INFO     | dust3r_module.global_alignment |   Extracted 9 camera poses, focal range: [566.0, 1000.1] px.
+2026-07-03 15:11:53 | INFO     | dust3r_module.global_alignment |   Extracted 695161 3D points (min_conf=1.5).
+2026-07-03 15:11:53 | INFO     | __main__                       |   Alignment done: 9 cameras, 695161 points.
+2026-07-03 15:11:53 | INFO     | dust3r_module.camera           | Extracted 9 camera parameters. Focal range: [566.0, 1000.1] px.
+2026-07-03 15:11:53 | INFO     | __main__                       | STEP 9 — Post-processing (mesh + texture + export)...
+2026-07-03 15:11:53 | INFO     | __main__                       | Using template-guided fusion postprocessor.
+2026-07-03 15:11:54 | INFO     | reconstruction.template_postprocess | ============================================================
+2026-07-03 15:11:54 | INFO     | reconstruction.template_postprocess | Starting Template-Guided Face Geometry Fusion.
+2026-07-03 15:11:54 | INFO     | reconstruction.template_postprocess | ============================================================
+2026-07-03 15:11:55 | INFO     | face_template.face_model       | Built canonical face template: 6912 vertices, 13490 triangles.
+2026-07-03 15:11:56 | INFO     | fusion.geometry_fusion         | Template fusion complete: points=695161, updated_vertices=6563/6912, coverage=95.0%.
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | Applying canonical UV colors from aligned face crops.
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | Aligned crop coloring done: 6912 vertices from 9 crops.
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | Using fused vertex colors; camera-projection texture disabled.
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | Template-space point cloud saved: data\output_template_run_v2\face_pointcloud_template_space.ply
+[Open3D WARNING] Write OBJ can not include triangle normals.
+2026-07-03 15:11:56 | INFO     | reconstruction.texture         | OBJ exported: data\output_template_run_v2\face_mesh.obj
+2026-07-03 15:11:56 | INFO     | reconstruction.mesh            | Mesh saved: data\output_template_run_v2\face_mesh.ply (13490 triangles, 6912 vertices).
+2026-07-03 15:11:56 | DEBUG    | trimesh.util                   | Exporting 13490 faces as GLB
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | GLB saved: data\output_template_run_v2\face_mesh.glb
+2026-07-03 15:11:56 | INFO     | dust3r_module.camera           | Camera parameters saved to data\output_template_run_v2\cameras.json (9 cameras).
+2026-07-03 15:11:56 | INFO     | evaluation.reconstruction_metrics | Quality report: status=ok, vertices=6912, triangles=13490, depth/width=0.482, coverage=95.0%.
+2026-07-03 15:11:56 | INFO     | evaluation.reconstruction_metrics | Reconstruction quality report saved: data\output_template_run_v2\quality_report.json
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | ============================================================
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | Template fusion reconstruction complete. Output files:
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess |   pointcloud_ply:          data\output_template_run_v2\face_pointcloud_template_space.ply
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess |   mesh_obj:                data\output_template_run_v2\face_mesh.obj
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess |   mesh_ply:                data\output_template_run_v2\face_mesh.ply
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess |   mesh_glb:                data\output_template_run_v2\face_mesh.glb
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess |   cameras_json:            data\output_template_run_v2\cameras.json
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess |   quality_report_json:     data\output_template_run_v2\quality_report.json
+2026-07-03 15:11:56 | INFO     | reconstruction.template_postprocess | ============================================================
+2026-07-03 15:11:56 | INFO     | __main__                       | Finished. Output directory: data\output_template_run_v2
+2026-07-03 15:11:56 | INFO     | face3d.main                    | Total elapsed: 95.9 seconds.
+2026-07-03 15:11:56 | INFO     | face3d.main                    | Output: data\output_template_run_v2
+2026-07-03 15:11:56 | DEBUG    | httpcore.connection            | close.started
+2026-07-03 15:11:56 | DEBUG    | httpcore.connection            | close.complete

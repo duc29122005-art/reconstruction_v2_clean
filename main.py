@@ -94,11 +94,13 @@ def run_single_video(
     from dust3r_module.infer_pair import DUSt3RInference
     from dust3r_module.global_alignment import GlobalAligner
     from dust3r_module.camera import extract_camera_parameters
-    from dust3r_module.pointmap import PointMapProcessor
     from reconstruction.postprocess import PostProcessor
-    from visualization.viewer import Open3DViewer
+    from reconstruction.template_postprocess import TemplateFusionPostProcessor
+    from enhancement.face_enhancer import FaceEnhancer
 
+    pipeline_cfg = cfg.get("pipeline", {})
     face_cfg = cfg.get("face", {})
+    enhance_cfg = cfg.get("enhancement", {})
     quality_cfg = cfg.get("quality", {})
     sel_cfg = cfg.get("selection", {})
     d3r_cfg = cfg.get("dust3r", {})
@@ -148,6 +150,16 @@ def run_single_video(
         margin=face_cfg.get("face_margin", 0.20),
         mode="affine",
     )
+    enhancer = FaceEnhancer(
+        enabled=enhance_cfg.get("enabled", True),
+        target_size=enhance_cfg.get("target_size", face_cfg.get("crop_size", 512)),
+        method=enhance_cfg.get("method", "opencv_detail"),
+        clahe_clip_limit=enhance_cfg.get("clahe_clip_limit", 2.0),
+        clahe_grid_size=enhance_cfg.get("clahe_grid_size", 8),
+        unsharp_amount=enhance_cfg.get("unsharp_amount", 0.45),
+        unsharp_sigma=enhance_cfg.get("unsharp_sigma", 1.0),
+        denoise=enhance_cfg.get("denoise", True),
+    )
 
     quality_filter = FaceQualityFilter(
         blur_threshold=quality_cfg.get("blur_threshold", 80.0),
@@ -186,6 +198,8 @@ def run_single_video(
         if aligned is None:
             continue
 
+        enhanced = enhancer.enhance(aligned.image)
+
         # Save aligned crop to disk for inspection.
         try:
             from pathlib import Path as _Path
@@ -194,12 +208,12 @@ def run_single_video(
             crops_dir = _Path("data/crops")
             crops_dir.mkdir(parents=True, exist_ok=True)
             crop_name = f"{_Path(frame_data.source).stem}_frame{frame_data.frame_idx:06d}.png"
-            _cv2.imwrite(str(crops_dir / crop_name), aligned.image)
+            _cv2.imwrite(str(crops_dir / crop_name), enhanced.image)
         except Exception:
             log.debug("Failed to write aligned crop for frame %d.", frame_data.frame_idx)
 
         # Quality check.
-        quality = quality_filter.assess(aligned.image, matched_det)
+        quality = quality_filter.assess(enhanced.image, matched_det)
         if not quality.passed:
             continue
 
@@ -207,7 +221,7 @@ def run_single_video(
             SelectedFrame(
                 frame_idx=frame_data.frame_idx,
                 timestamp_ms=frame_data.timestamp_ms,
-                image=aligned.image,
+                image=enhanced.image,
                 yaw=matched_det.yaw,
                 pitch=matched_det.pitch,
                 roll=matched_det.roll,
@@ -317,40 +331,66 @@ def run_single_video(
     # ============================================================
     log.info("STEP 9 — Post-processing (mesh + texture + export)...")
 
-    import cv2 as _cv2
-    source_images_bgr = [
-        _cv2.cvtColor(f.image, _cv2.COLOR_RGB2BGR) for f in selected
-    ]
+    source_images_bgr = [f.image.copy() for f in selected]
 
-    postprocessor = PostProcessor(
-        output_folder=str(output_dir),
-        pointcloud_cfg={
-            "voxel_size": pc_cfg.get("voxel_size", 0.002),
-            "stat_nb_neighbors": pc_cfg.get("stat_outlier_nb", 20),
-            "stat_std_ratio": pc_cfg.get("stat_outlier_std", 2.0),
-            "enable_radius_outlier": pc_cfg.get("enable_radius_outlier", True),
-            "radius_nb_points": pc_cfg.get("radius_outlier_nb", 16),
-            "radius_outlier_radius": pc_cfg.get("radius_outlier_radius", 0.005),
-            "normal_radius": norm_cfg.get("search_radius", 0.1),
-            "normal_max_nn": norm_cfg.get("max_nn", 30),
-        },
-        mesh_cfg={
-            "poisson_depth": mesh_cfg.get("poisson_depth", 9),
-            "poisson_scale": mesh_cfg.get("poisson_scale", 1.1),
-            "min_triangles": mesh_cfg.get("min_triangle_count", 1000),
-            "min_component_ratio": mesh_cfg.get("min_component_ratio", 0.05),
-        },
-        save_ply=out_cfg.get("save_ply", True),
-        save_obj=out_cfg.get("save_obj", True),
-        save_glb=out_cfg.get("save_glb", True),
-        save_cameras=out_cfg.get("save_camera_poses", True),
-    )
-
-    output_files = postprocessor.run(
-        alignment_result=alignment_result,
-        cameras=cameras,
-        source_images=source_images_bgr,
-    )
+    pipeline_mode = pipeline_cfg.get("mode", "template_fusion")
+    if pipeline_mode == "template_fusion":
+        log.info("Using template-guided fusion postprocessor.")
+        postprocessor = TemplateFusionPostProcessor(
+            output_folder=str(output_dir),
+            template_cfg=cfg.get("template", {}),
+            fusion_cfg=cfg.get("fusion", {}),
+            texture_cfg=cfg.get("texture", {}),
+            evaluation_cfg=cfg.get("evaluation", {}),
+            save_ply=out_cfg.get("save_ply", True),
+            save_obj=out_cfg.get("save_obj", True),
+            save_glb=out_cfg.get("save_glb", True),
+            save_cameras=out_cfg.get("save_camera_poses", True),
+        )
+        output_files = postprocessor.run(
+            alignment_result=alignment_result,
+            cameras=cameras,
+            source_images=source_images_bgr,
+            project_texture=cfg.get("texture", {}).get(
+                "project_after_template_fusion",
+                False,
+            ),
+        )
+    elif pipeline_mode == "dust3r_poisson":
+        log.info("Using legacy DUSt3R point cloud + Poisson postprocessor.")
+        postprocessor = PostProcessor(
+            output_folder=str(output_dir),
+            pointcloud_cfg={
+                "voxel_size": pc_cfg.get("voxel_size", 0.002),
+                "stat_nb_neighbors": pc_cfg.get("stat_outlier_nb", 20),
+                "stat_std_ratio": pc_cfg.get("stat_outlier_std", 2.0),
+                "enable_radius_outlier": pc_cfg.get("enable_radius_outlier", True),
+                "radius_nb_points": pc_cfg.get("radius_outlier_nb", 16),
+                "radius_outlier_radius": pc_cfg.get("radius_outlier_radius", 0.005),
+                "normal_radius": norm_cfg.get("search_radius", 0.1),
+                "normal_max_nn": norm_cfg.get("max_nn", 30),
+            },
+            mesh_cfg={
+                "poisson_depth": mesh_cfg.get("poisson_depth", 9),
+                "poisson_scale": mesh_cfg.get("poisson_scale", 1.1),
+                "min_triangles": mesh_cfg.get("min_triangle_count", 1000),
+                "min_component_ratio": mesh_cfg.get("min_component_ratio", 0.05),
+            },
+            save_ply=out_cfg.get("save_ply", True),
+            save_obj=out_cfg.get("save_obj", True),
+            save_glb=out_cfg.get("save_glb", True),
+            save_cameras=out_cfg.get("save_camera_poses", True),
+        )
+        output_files = postprocessor.run(
+            alignment_result=alignment_result,
+            cameras=cameras,
+            source_images=source_images_bgr,
+        )
+    else:
+        raise ValueError(
+            "pipeline.mode must be 'template_fusion' or 'dust3r_poisson', "
+            f"got {pipeline_mode!r}."
+        )
 
     # ============================================================
     # STEP 10 — Visualization
@@ -594,8 +634,7 @@ def run_dual_video(
     )
 
     log.info("STEP 7 — Post-processing...")
-    import cv2 as _cv2
-    source_images_bgr = [_cv2.cvtColor(f.image, _cv2.COLOR_RGB2BGR) for f in all_selected]
+    source_images_bgr = [f.image.copy() for f in all_selected]
 
     postprocessor = PostProcessor(
         output_folder=str(output_dir),

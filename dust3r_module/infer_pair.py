@@ -319,7 +319,13 @@ class DUSt3RInference:
         paths = []
         for i, frame in enumerate(frames):
             path = os.path.join(directory, f"frame_{i:04d}.png")
-            bgr = cv2.cvtColor(frame.image, cv2.COLOR_RGB2BGR) if frame.image.shape[2] == 3 else frame.image
-            cv2.imwrite(path, bgr)
+            image = frame.image
+            if image.ndim == 3 and image.shape[2] == 3:
+                # SelectedFrame.image follows the project-wide OpenCV BGR
+                # convention.  cv2.imwrite expects BGR, while DUSt3R's
+                # load_images reads the PNG and converts internally.
+                cv2.imwrite(path, image)
+            else:
+                cv2.imwrite(path, image)
             paths.append(path)
         return paths

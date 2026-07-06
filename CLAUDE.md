@@ -362,6 +362,40 @@ selection:
 - [ ] Video stabilization trước extraction
 - [ ] Neural texture synthesis
 
+### 2026-07-03 - Template-Guided Face Geometry Fusion
+
+Recommended direction for improving recognizable face reconstruction: move the final face model away from a raw frame-independent DUSt3R point cloud + Poisson mesh, and toward a canonical face template that is tracked and refined across the whole video.
+
+Production-oriented pipeline:
+
+1. Keep the current video extraction, InsightFace detection, identity tracking, quality filtering, and keyframe selection front-end.
+2. Add a template/model layer with replaceable adapters for FLAME, MICA, DECA/EMOCA, MediaPipe Face Mesh, and 3DDFA-V2.
+3. Initialize a canonical neutral face template from multiple stable keyframes when possible, not only from the first frame.
+4. Track per-frame camera pose, expression, jaw/neck pose, and visible face regions.
+5. Use DUSt3R or MASt3R as a geometry/depth/camera prior on selected keyframes, not as the sole final face topology generator.
+6. Fuse observations into template space with confidence-weighted residual displacement or TSDF-style fusion.
+7. Export the final result as a stable topology mesh with UV texture, plus diagnostic DUSt3R point clouds and camera outputs.
+
+Suggested modules:
+
+- `template/face_model.py`: common interface for canonical face templates.
+- `template/flame_adapter.py`: FLAME mesh, expression, pose, and blendshape adapter.
+- `template/mica_adapter.py`: metric identity initialization adapter.
+- `template/deca_adapter.py`: detail displacement and expression adapter.
+- `tracking/pose_tracker.py`: PnP and temporal pose/expression filtering.
+- `fusion/geometry_fusion.py`: canonical-space geometry accumulation.
+- `fusion/visibility.py`: visibility, view-angle, occlusion, and confidence weighting.
+- `fusion/texture_fusion.py`: UV texture accumulation from source frames.
+- `backends/dust3r_backend.py`: DUSt3R/MASt3R wrapper behind a replaceable reconstruction backend interface.
+
+Important risks to address before implementing fusion:
+
+- Fix RGB/BGR handling for DUSt3R image export.
+- Verify DUSt3R pose convention before using camera poses for texture projection or template fusion.
+- Avoid complete-pair DUSt3R graphs for long videos; use keyframes and coverage-aware pairing.
+- Separate identity shape from expression and jaw motion, otherwise temporal fusion will smear expressions into identity geometry.
+- Preserve the project rule that reconstruction backends remain replaceable; do not hard-code FLAME or DUSt3R directly into `main.py`.
+
 ## Ý tưởng cải tiến (từ thực nghiệm + paper insights)
 
 ### Ưu tiên cao — bottleneck hiện tại
@@ -424,3 +458,178 @@ selection:
 - Paper: z = norm(X^{1,1}, X^{2,1}) = average norm của tất cả valid points
 - Reconstruction chỉ đúng đến unknown scale — cần reference object (điện thoại, khoảng cách biết trước) để calibrate scale tuyệt đối
 - Cho face: dùng inter-pupillary distance (~63mm) làm scale reference
+
+---
+
+### [2026-07-03] — Rebuild single-video pipeline to Template Fusion
+
+**Context**: User target changed from raw DUSt3R/Poisson output to a complete, detailed 3D face model from one video, especially for tiny face detections around 60px x 60px. The output should preserve overall face scale/ratio and be useful for identity-oriented inspection, while keeping DUSt3R replaceable.
+
+**Architecture change**:
+
+1. Added `pipeline.mode` config:
+   - `template_fusion` = new default for single-video reconstruction.
+   - `dust3r_poisson` = legacy DUSt3R point cloud + Open3D Poisson path.
+2. Added `enhancement/face_enhancer.py`:
+   - deterministic local enhancement for tiny crops: Lanczos resize, CLAHE, bilateral denoise, unsharp mask.
+   - no cloud API and no hallucination-only dependency.
+3. Added `face_template/face_model.py`:
+   - deterministic canonical face template fallback with stable topology and mm-like relative scale.
+   - future adapters can replace it with FLAME/MICA/DECA/EMOCA without changing the rest of the pipeline.
+4. Added `fusion/geometry_fusion.py`:
+   - normalizes DUSt3R point cloud into template space with PCA/bounding-box alignment.
+   - updates template vertices via confidence-weighted nearest-neighbor residuals with displacement clamp.
+   - creates a complete mesh even when the DUSt3R cloud is sparse.
+5. Added `reconstruction/template_postprocess.py`:
+   - saves `face_pointcloud_template_space.ply`, `face_mesh.obj`, `face_mesh.ply`, `face_mesh.glb`, `cameras.json`, and `quality_report.json`.
+6. Added `evaluation/reconstruction_metrics.py`:
+   - evaluates point count, mesh vertices/triangles, bbox ratio, depth/width ratio, template coverage, and warnings.
+
+**Bug fixes included**:
+
+- Fixed DUSt3R temporary image export for `SelectedFrame.image`: project images are BGR, so `_save_frames_to_disk()` now writes them directly instead of applying an RGB-to-BGR conversion.
+- Fixed source image list passed to texture/postprocessing in `main.py`: selected face crops are already BGR.
+
+**Design decision**:
+
+- DUSt3R is now used as a geometry/depth prior for template fusion, not as the final face topology generator in the default single-video path.
+- Camera projection texture after template fusion remains disabled by default because DUSt3R pose convention must be verified before projecting from DUSt3R camera space into normalized template space.
+- The built-in template is not a replacement for FLAME/MICA. It is a robust production fallback that makes the project runnable and testable before integrating heavier face-model checkpoints.
+
+**Expected quality behavior**:
+
+- For tiny 60px face crops, the final mesh should be complete and face-shaped even when the DUSt3R point cloud is sparse.
+- Regions with DUSt3R support are updated from observed geometry; unsupported regions remain template-prior geometry.
+- `quality_report.json` must be inspected to distinguish observed geometry coverage from template-filled regions.
+
+### [2026-07-03] — Real run evaluation and texture-detail fix
+
+**Input video**: `data/videos/WIN_20260626_14_52_42_Pro.mp4`
+
+**Run #1 output**: `data/output_template_run/`
+
+- Result was technically complete but visually not detailed enough.
+- `quality_report.json`: 695,161 template-space points, 4,032 vertices, 7,810 triangles, depth/width 0.426, template coverage 95.8%, status `ok`.
+- Visual preview showed a smooth face template with nose/depth but weak recognizable eyes/mouth from the front.
+
+**Fix after visual evaluation**:
+
+1. `TemplateFusionPostProcessor` now applies canonical UV vertex colors from aligned/enhanced face crops by default.
+2. `texture.use_aligned_crop_colors: true` and `texture.max_aligned_texture_frames: 12` added to config.
+3. Template resolution increased from 72x56 to 96x72.
+4. Template analytic relief improved for nose bridge, nostrils, brow ridge, eye sockets, eyelids, lip relief, and mouth crease.
+5. `fusion.smoothing_iterations` changed from 1 to 0 to preserve template relief.
+
+**Run #2 output**: `data/output_template_run_v2/` and copied into default `output/`
+
+- `quality_report.json`: 695,161 template-space points, 6,912 vertices, 13,490 triangles, depth/width 0.482, template coverage 94.95%, status `ok`.
+- `mesh_color_scatter.png` confirms the fused mesh now carries visible face details from the real aligned crop: hair, eyebrows, eyes, nose, lips, and skin-tone variation.
+- Final files copied to `output/`: `face_mesh.obj`, `face_mesh.ply`, `face_mesh.glb`, `cameras.json`, `quality_report.json`, `face_pointcloud_template_space.ply`, `mesh_preview.png`, `mesh_color_scatter.png`.
+
+**Assessment**:
+
+- The output is now a complete, recognizable textured face mesh rather than a smooth generic shape.
+- Geometry is still template-prior plus DUSt3R residuals, not a true FLAME/MICA identity fit. Next quality leap should use a real 3DMM/FLAME/MICA fitting backend and expression-aware optimization.
+
+### [2026-07-03] - Blender texture visibility fix for template-fusion OBJ
+
+**Context**: Visual inspection in Blender showed `data/output_template_run_v2/face_mesh.obj` as a smooth grey mask with noisy speckles. Eyes, mouth, face outline, and fine identity texture were not visible enough even though `mesh_color_scatter.png` confirmed aligned-crop colors existed on vertices.
+
+**Root cause**:
+
+- The template-fusion path exported OBJ through Open3D vertex colors only.
+- Blender and many DCC tools do not display Open3D OBJ vertex colors reliably, and the result looked like noisy markings rather than a real face texture.
+- The project needed a real UV-textured OBJ: `.obj` with `vt` coordinates, `.mtl`, and a PNG texture atlas.
+
+**Implemented fix**:
+
+1. `reconstruction/template_postprocess.py` now builds a canonical UV texture atlas from aligned/enhanced face crops using robust median blending and conservative detail enhancement.
+2. The same module now exports Blender-friendly `face_mesh.obj`, `face_mesh.mtl`, and `face_mesh_texture.png`.
+3. `config/config.yaml` adds `texture.save_uv_texture: true` as the default.
+4. `tests/test_template_fusion.py` adds coverage that verifies UV OBJ export writes `vt`, `usemtl`, `map_Kd`, and the PNG texture.
+5. `README.md` documents the new output files and config flag.
+
+**Expected behavior**:
+
+- Import `face_mesh.obj` into Blender with the adjacent `face_mesh.mtl` and `face_mesh_texture.png` in the same folder.
+- The face should show aligned-crop appearance as a true texture instead of relying on vertex colors.
+
+**Known limitation remains**:
+
+- This fix improves visible facial details through texture export. It does not turn the current analytic template into a true person-specific FLAME/MICA/DECA geometry fit. A future identity-shape backend is still needed for deeper eye sockets, eyelid/lip geometry, and metric identity-level shape detail.
+
+### [2026-07-03] - Blender import workflow fix
+
+**Context**: User imported `.glb`, `.mtl`, `.obj`, and `.ply` files together in Blender and saw overlapping geometry: a grey face mask plus a dark horizontal point-cloud/mesh band across the eyes/forehead.
+
+**Root cause**:
+
+- `face_mesh.obj`, `face_mesh.ply`, and `face_mesh.glb` are alternative exports of the same reconstructed face, not files to import together.
+- `face_pointcloud_template_space.ply` is a diagnostic DUSt3R/template-space point cloud and can include dense dark points from hair/background/crop artifacts. Importing it with the final mesh overlays those points on the face.
+- `.mtl` is not imported manually; Blender reads it automatically when importing the OBJ if it is next to the OBJ.
+
+**Implemented fix**:
+
+1. `TemplateFusionPostProcessor` now creates `blender_import/` containing only `face_mesh.obj`, `face_mesh.mtl`, `face_mesh_texture.png`, and `IMPORT_IN_BLENDER.txt`.
+2. README documents that Blender users should import only `blender_import/face_mesh.obj`.
+3. `tests/test_template_fusion.py` verifies the Blender package is produced.
+
+**Correct Blender workflow**:
+
+- Import only `blender_import/face_mesh.obj`.
+- Keep the adjacent `.mtl` and `.png` files in the same folder.
+- Do not import `face_mesh.ply`, `face_mesh.glb`, or `face_pointcloud_template_space.ply` into the same scene unless debugging overlays intentionally.
+
+### [2026-07-06] - Draft research: eKYC-style multi-observation face reconstruction
+
+**Status**: research/design draft, pending user approval. No code changes.
+
+**Problem restatement**:
+
+- Input videos are not controlled eKYC captures. They can contain many people, tiny faces around 60x60 px, blur, occlusion, changing viewpoints, and discontinuous appearances of the same person.
+- The project should not reconstruct a final mesh independently from each frame. It should group observations by identity and gradually improve one canonical 3D face model from all usable observations.
+
+**Current architecture assessment**:
+
+- Keep: `VideoLoader`, `FrameExtractor`, `FaceDetector`, `FaceAligner`, `FaceEnhancer`, DUSt3R wrappers, template-fusion fallback, texture export, and quality-report infrastructure.
+- Change: `FaceTracker` must become multi-identity tracklet/re-ID graph logic; `FrameSelector` must become coverage-aware per identity; `FaceGeometryFuser` must become a persistent per-vertex/region observation accumulator; `main.py` should orchestrate per-identity reconstruction rather than a single largest face.
+- Demote/remove from production path: raw DUSt3R point cloud + Open3D Poisson as the final face mesh. Keep it as diagnostic or research baseline only.
+- Important technical risk: DUSt3R geometry should not depend only on affine-aligned face crops, because affine canonicalization can remove true projective viewpoint evidence. Use aligned crops for texture/identity/landmarks, but preserve projective ROI crops and transforms for geometry.
+
+**Recommended target pipeline**:
+
+```text
+Video(s)
+  -> frame sampling / region metadata
+  -> multi-face detection + short tracklets
+  -> identity graph / Re-ID / motion-region constraints
+  -> per-identity observation store
+  -> quality, pose, occlusion, visibility, face-size scoring
+  -> optional tracklet-level multi-frame SR
+  -> coverage-aware keyframe selection
+  -> FLAME/MICA/DECA/3DDFA/MediaPipe pose-expression fitting
+  -> DUSt3R/MASt3R/VGGT depth-camera prior on selected projective crops
+  -> canonical neutral mesh fusion with per-vertex confidence
+  -> mesh refinement + UV texture fusion
+  -> per-identity quality report with observed-vs-prior coverage
+```
+
+**Geometry fusion design**:
+
+- Maintain a canonical neutral face state per identity: base vertices, normals, semantic regions, per-vertex residual, confidence, variance, visibility count, source-frame list, and texture samples.
+- For each usable frame, estimate pose/expression/jaw, visibility, occlusion, and model/depth confidence. Convert observed geometry into canonical neutral space before updating identity geometry.
+- Update vertices with robust confidence-weighted residuals, primarily along the vertex normal and only weakly in tangent directions. Reject outliers by distance, view angle, temporal inconsistency, occlusion masks, and local-neighborhood disagreement.
+- Confidence should increase only when multiple consistent observations support the same region. Inconsistent observations increase variance and reduce update weight instead of being averaged blindly.
+- Final mesh refinement should solve a regularized optimization over template vertices or FLAME/displacement parameters: data term + Laplacian/ARAP smoothness + face-model prior + optional symmetry + expression-neutral constraints.
+
+**Small-face policy**:
+
+- 60x60 px is enough for coarse pose/identity hints and some texture when many frames agree, but it is not enough for true person-specific fine geometry. The system must explicitly report which mesh regions are observed and which are template-prior filled.
+- Prefer tracklet-level multi-frame/video super-resolution after identity grouping and temporal stabilization. Avoid using generative face restoration as geometry evidence because it can hallucinate identity details.
+- Use face restoration only as an optional texture/landmark aid with a low-trust provenance flag, not as ground-truth geometry.
+
+**Model direction**:
+
+- First production target: FLAME canonical topology + MICA neutral identity initialization + 3DDFA-V2 or MediaPipe for fast pose/landmarks + optional DECA/EMOCA for expression/detail priors.
+- Use DUSt3R as geometry/camera prior, not final topology. Prefer MASt3R for better correspondences when integrated; evaluate VGGT as a later backend for multi-view camera/depth/point-track prediction.
+- Keep backend adapters replaceable so the pipeline is independent of DUSt3R, MASt3R, VGGT, FLAME, or any single face model.

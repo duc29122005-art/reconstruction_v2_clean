@@ -1,8 +1,14 @@
 # Face3D — 3D Face Reconstruction from Video
 
-Reconstruct a 3D face model from a single video or synchronized dual-camera input,
-using **InsightFace** for face detection/tracking and **DUSt3R** for geometry-free
-multi-view 3D reconstruction.
+Reconstruct a 3D face model from a single video or synchronized dual-camera input.
+
+The default single-video path is now **template-guided reconstruction**:
+**InsightFace** detects/tracks the identity, small face crops are enhanced,
+**DUSt3R** provides multi-view geometry, and a canonical face template fuses the
+observed geometry into a complete, inspectable face mesh.
+
+The legacy **DUSt3R point cloud + Open3D Poisson** path remains available via
+`pipeline.mode: dust3r_poisson`.
 
 ---
 
@@ -15,6 +21,7 @@ Video(s)
   ├─ [VideoSynchronizer]                 (dual-cam only)
   │
   ├─ FaceDetector + FaceAligner          (InsightFace)
+  ├─ FaceEnhancer                        (small 60px face crop detail)
   ├─ FaceTracker + FaceQualityFilter
   ├─ FrameSelector (yaw diversity)
   │
@@ -22,11 +29,11 @@ Video(s)
   ├─ DUSt3RInference                     (DUSt3R official API)
   ├─ GlobalAligner                       (DUSt3R global_aligner)
   │
-  ├─ PointCloudProcessor                 (Open3D)
-  ├─ MeshGenerator (Poisson)             (Open3D)
-  ├─ TextureMapper
+  ├─ ParametricFaceTemplate              (complete canonical topology)
+  ├─ FaceGeometryFuser                   (DUSt3R points → template residuals)
+  ├─ ReconstructionQualityEvaluator
   │
-  └─ Output: OBJ · PLY · GLB · cameras.json
+  └─ Output: OBJ · PLY · GLB · cameras.json · quality_report.json
              Open3D Viewer
 ```
 
@@ -139,6 +146,23 @@ python main.py --video face.mp4 --verbose
 python main.py --video face.mp4 --config config/config.yaml
 ```
 
+### Reconstruction mode
+
+The default mode in `config/config.yaml` is:
+
+```yaml
+pipeline:
+  mode: "template_fusion"
+```
+
+Use this mode for small faces and complete single-video face meshes. To compare
+against the previous raw point cloud + Poisson pipeline, set:
+
+```yaml
+pipeline:
+  mode: "dust3r_poisson"
+```
+
 ---
 
 ## Project Structure
@@ -158,6 +182,14 @@ Face3D/
 │   ├── embedding.py            # Embedding comparison utilities
 │   ├── tracker.py              # Identity tracking across frames
 │   └── quality.py              # Blur / eye-close / pose quality filter
+├── enhancement/
+│   └── face_enhancer.py        # Deterministic crop enhancement for tiny faces
+├── face_template/
+│   └── face_model.py           # Canonical face template fallback
+├── fusion/
+│   └── geometry_fusion.py      # Template-space residual geometry fusion
+├── evaluation/
+│   └── reconstruction_metrics.py # Mesh/point-cloud quality report
 ├── dust3r_module/              # DUSt3R wrappers
 │   ├── pair_generator.py       # Generate image pairs
 │   ├── infer_pair.py           # DUSt3R inference wrapper
@@ -168,7 +200,8 @@ Face3D/
 │   ├── pointcloud.py           # Filter, downsample, normal estimation
 │   ├── mesh.py                 # Poisson surface reconstruction
 │   ├── texture.py              # Vertex colorization from source images
-│   └── postprocess.py          # Orchestrates full reconstruction
+│   ├── postprocess.py          # Legacy DUSt3R + Poisson reconstruction
+│   └── template_postprocess.py # Template-guided reconstruction output
 ├── utils/
 │   ├── logger.py               # Logging setup
 │   ├── geometry.py             # Rotation/euler/projection utilities
@@ -199,20 +232,29 @@ Edit `config/config.yaml` to tune the pipeline.  Key settings:
 
 | Setting | Default | Description |
 |---|---|---|
+| `pipeline.mode` | `template_fusion` | Default single-video reconstruction mode. Use `dust3r_poisson` for the legacy point-cloud/Poisson pipeline |
 | `video.fps_extract` | 10 | Frame extraction rate |
-| `video.max_frames` | 200 | Max frames extracted per video |
+| `video.max_frames` | 600 | Max frames extracted per video |
 | `face.crop_size` | 512 | Face crop size (DUSt3R input) |
 | `face.confidence_threshold` | 0.65 | Min detection score |
 | `face.min_face_size` | 60 | Min face size (px). **Do not lower** — small thresholds make the detector lock onto background noise (see CLAUDE.md) |
+| `enhancement.enabled` | true | Apply deterministic local enhancement to tiny face crops |
+| `enhancement.method` | `opencv_detail` | Lanczos + CLAHE + unsharp fallback; no external face hallucination model required |
 | `quality.blur_threshold` | 3.0 | Laplacian variance threshold (tuned low for small faces in wide-angle cams) |
 | `selection.min_yaw_diff_deg` | 10.0 | Min yaw gap between frames |
 | `selection.max_total_frames` | 40 | Frame selection cap |
 | `dust3r.global_align.niter` | 300 | Alignment iterations |
 | `dust3r.global_align.min_conf_thr` | 1.5 | Min confidence to keep a point (lowered for textureless skin) |
+| `texture.use_aligned_crop_colors` | true | Color template vertices from aligned/enhanced face crops for recognizable face details |
+| `texture.save_uv_texture` | true | Export Blender-friendly OBJ with `.mtl` and `.png` UV texture instead of relying only on vertex colors |
+| `template.rows`, `template.cols` | 96, 72 | Canonical face template resolution |
+| `fusion.residual_blend` | 0.55 | How strongly DUSt3R geometry updates the template |
+| `fusion.max_displacement_mm` | 18.0 | Per-vertex displacement clamp to avoid distorted faces |
 | `pointcloud.enable_radius_outlier` | false | Radius outlier pass (off — too strict for sparse face clouds) |
 | `pointcloud.stat_outlier_std` | 3.0 | Statistical outlier std ratio |
 | `mesh.poisson_depth` | 9 | Reconstruction detail (8–11) |
 | `mesh.min_component_ratio` | 0.05 | Drop mesh components < 5% of largest (removes noise blobs) |
+| `evaluation.min_template_coverage` | 0.15 | Warn when too little DUSt3R geometry was fused into the template |
 
 ---
 
@@ -222,13 +264,28 @@ After a successful run, `output/` contains:
 
 ```
 output/
-├── face_pointcloud.ply     # Raw 3D point cloud
-├── face_mesh.ply           # Reconstructed mesh (Poisson)
-├── face_mesh.obj           # Mesh with vertex colors (OBJ)
+├── face_pointcloud_template_space.ply # DUSt3R points normalized to template space
+├── face_mesh.ply           # Reconstructed template-fused mesh
+├── face_mesh.obj           # Blender-friendly UV textured OBJ
+├── face_mesh.mtl           # OBJ material file
+├── face_mesh_texture.png   # Canonical face texture atlas from aligned crops
+├── blender_import/         # Clean Blender package: import only face_mesh.obj here
 ├── face_mesh.glb           # Mesh (GLB for web viewers)
 ├── cameras.json            # Camera poses + intrinsics
+├── quality_report.json     # Mesh/coverage/depth quality metrics
 └── face3d.log              # Run log
 ```
+
+For Blender, import only:
+
+```text
+output/blender_import/face_mesh.obj
+```
+
+Keep `face_mesh.mtl` and `face_mesh_texture.png` in the same folder. Do not
+import `face_mesh.obj`, `face_mesh.ply`, `face_mesh.glb`, and
+`face_pointcloud_template_space.ply` together in one Blender scene: they are
+alternative or diagnostic exports and will overlap each other.
 
 ---
 
@@ -238,7 +295,7 @@ output/
 # Install the test runner (dev dependency, not in requirements.txt core)
 pip install pytest
 
-# All tests (77 tests, ~2.4s, no GPU/checkpoints required)
+# All tests (83 tests, no GPU/checkpoints required)
 pytest tests/ -v
 
 # Specific module
