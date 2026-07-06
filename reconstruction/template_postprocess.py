@@ -17,9 +17,11 @@ from dust3r_module.camera import CameraParameters, save_camera_parameters
 from dust3r_module.global_alignment import GlobalAlignmentResult
 from evaluation.reconstruction_metrics import ReconstructionQualityEvaluator
 from face_template.face_model import (
+    CanonicalFaceTemplate,
     CanonicalFaceTemplateConfig,
     ParametricFaceTemplateBuilder,
 )
+from face_template.mica_adapter import MICAAdapter, MICAAdapterConfig
 from fusion.geometry_fusion import FaceGeometryFuser
 from reconstruction.mesh import MeshGenerator
 from reconstruction.texture import TextureMapper
@@ -48,6 +50,7 @@ class TemplateFusionPostProcessor:
         self,
         output_folder: str = "output",
         template_cfg: Optional[Dict[str, Any]] = None,
+        face_model_cfg: Optional[Dict[str, Any]] = None,
         fusion_cfg: Optional[Dict[str, Any]] = None,
         texture_cfg: Optional[Dict[str, Any]] = None,
         evaluation_cfg: Optional[Dict[str, Any]] = None,
@@ -70,6 +73,7 @@ class TemplateFusionPostProcessor:
             eye_socket_depth_mm=float(template_cfg.get("eye_socket_depth_mm", 5.0)),
             mouth_relief_mm=float(template_cfg.get("mouth_relief_mm", 3.0)),
         )
+        self._face_model_cfg = face_model_cfg or {}
 
         fusion_cfg = fusion_cfg or {}
         self._fuser = FaceGeometryFuser(
@@ -143,7 +147,7 @@ class TemplateFusionPostProcessor:
         log.info("Starting Template-Guided Face Geometry Fusion.")
         log.info("=" * 60)
 
-        template = ParametricFaceTemplateBuilder(self._template_config).build()
+        template = self._build_face_template(source_images)
         fusion_result = self._fuser.fuse(
             template=template,
             points=alignment_result.points3d,
@@ -229,6 +233,60 @@ class TemplateFusionPostProcessor:
             log.info("  %-24s %s", key + ":", path)
         log.info("=" * 60)
         return output_files
+
+    def _build_face_template(
+        self,
+        source_images: Optional[List[np.ndarray]],
+    ) -> CanonicalFaceTemplate:
+        """
+        Build the canonical topology for this reconstruction.
+
+        `analytic` is the always-available fallback. `mica` runs the external
+        MICA repo and uses its metrically scaled neutral identity mesh.
+        """
+        backend = str(self._face_model_cfg.get("backend", "analytic")).lower()
+        if backend in {"analytic", "parametric", "fallback"}:
+            log.info("Using analytic canonical face template backend.")
+            return ParametricFaceTemplateBuilder(self._template_config).build()
+
+        if backend == "mica":
+            if not source_images:
+                raise RuntimeError("face_model.backend='mica' requires source face images.")
+            mica_cfg = self._face_model_cfg.get("mica", {})
+            adapter = MICAAdapter(
+                MICAAdapterConfig(
+                    mica_root=str(mica_cfg.get("root", "")),
+                    checkpoint_path=str(mica_cfg.get("checkpoint_path", "")),
+                    python_executable=str(mica_cfg.get("python_executable", "")),
+                    max_input_frames=int(mica_cfg.get("max_input_frames", 5)),
+                    timeout_sec=int(mica_cfg.get("timeout_sec", 900)),
+                    keep_workdir=bool(mica_cfg.get("keep_workdir", False)),
+                    fallback_to_analytic=bool(mica_cfg.get("fallback_to_analytic", True)),
+                )
+            )
+            try:
+                fit = adapter.fit_from_images(
+                    source_images,
+                    output_dir=self._output,
+                )
+                log.info(
+                    "Using MICA face-model backend: %d mesh output(s).",
+                    len(fit.mesh_paths),
+                )
+                return fit.template
+            except Exception as exc:
+                if bool(mica_cfg.get("fallback_to_analytic", True)):
+                    log.warning(
+                        "MICA backend unavailable (%s). Falling back to analytic template.",
+                        exc,
+                    )
+                    return ParametricFaceTemplateBuilder(self._template_config).build()
+                raise
+
+        raise ValueError(
+            "face_model.backend must be 'analytic' or 'mica', "
+            f"got {backend!r}."
+        )
 
     def _create_blender_import_package(
         self,

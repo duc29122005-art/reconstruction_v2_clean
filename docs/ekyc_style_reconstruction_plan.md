@@ -50,6 +50,22 @@ Rebuild the reconstruction unit from "one selected face sequence" into "one iden
 3. Add a face-model interface for future FLAME/MICA/DECA/EMOCA/3DDFA/MediaPipe backends.
 4. Keep the current analytic template as a fallback backend.
 
+### Phase 5 implementation note - MICA adapter
+
+Status: adapter foundation added.
+
+- `face_template/mica_adapter.py` wraps the official external MICA repository
+  instead of vendoring or rewriting MICA.
+- `face_model.backend: mica` lets `TemplateFusionPostProcessor` request a MICA
+  neutral identity template before DUSt3R residual fusion.
+- Required external assets remain explicit: local `Zielon/MICA` clone,
+  `mica.tar`, and FLAME2020 files.
+- The adapter aggregates multiple MICA mesh outputs by vertex-wise median, then
+  returns a `CanonicalFaceTemplate` so the rest of the pipeline stays unchanged.
+- This is not yet full eKYC-style reconstruction. The next step is to run MICA
+  on coverage-selected observations per identity and carry region-level
+  confidence into the final quality report.
+
 ## Phase 6 - Quality Report
 
 1. Report observed-vs-template-prior coverage per identity.
@@ -66,4 +82,3 @@ The first implementation pass should be intentionally conservative:
 3. Add a persistent template geometry state abstraction.
 4. Add focused unit tests for association, selection, and fusion-state updates.
 5. Document the new modules in `README.md` and `CLAUDE.md`.
-

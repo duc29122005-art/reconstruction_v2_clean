@@ -177,3 +177,53 @@ def test_template_postprocessor_exports_uv_textured_obj(tmp_path) -> None:
     assert (package_dir / "face_mesh_texture.png").exists()
     assert (package_dir / "IMPORT_IN_BLENDER.txt").exists()
     assert package["blender_readme"].endswith("IMPORT_IN_BLENDER.txt")
+
+
+def test_mica_adapter_loads_meshes_as_template(tmp_path) -> None:
+    pytest.importorskip("trimesh")
+
+    from face_template.mica_adapter import MICAAdapter
+
+    mesh_path = tmp_path / "mesh.obj"
+    mesh_path.write_text(
+        "\n".join(
+            [
+                "v -1.0 -1.0 0.0",
+                "v 1.0 -1.0 0.0",
+                "v 1.0 1.0 0.4",
+                "v -1.0 1.0 0.2",
+                "f 1 2 3",
+                "f 1 3 4",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    template = MICAAdapter.load_meshes_as_template([mesh_path])
+
+    assert template.n_vertices == 4
+    assert template.n_triangles == 2
+    assert template.vertices.shape == (4, 3)
+    assert template.uv.shape == (4, 2)
+    assert np.isfinite(template.normals).all()
+
+
+def test_template_postprocessor_mica_fallback(tmp_path) -> None:
+    from reconstruction.template_postprocess import TemplateFusionPostProcessor
+
+    proc = TemplateFusionPostProcessor(
+        output_folder=str(tmp_path / "mica_fallback"),
+        face_model_cfg={
+            "backend": "mica",
+            "mica": {
+                "root": str(tmp_path / "missing_mica"),
+                "fallback_to_analytic": True,
+            },
+        },
+    )
+    image = np.zeros((64, 64, 3), dtype=np.uint8)
+    template = proc._build_face_template([image])
+
+    assert template.n_vertices > 0
+    assert template.n_triangles > 0

@@ -127,6 +127,18 @@ template:
   eye_socket_depth_mm: 5.0
   mouth_relief_mm: 3.0
 
+# ---- Face Model Backend ----
+face_model:
+  backend: "analytic"          # analytic | mica
+  mica:
+    root: ""                   # Path to Zielon/MICA clone, or set MICA_ROOT env var
+    checkpoint_path: ""        # Defaults to <root>/data/pretrained/mica.tar
+    python_executable: ""      # Defaults to current Python; use MICA conda env python if needed
+    max_input_frames: 5        # Run MICA on a small set of selected aligned crops
+    timeout_sec: 900
+    keep_workdir: false        # true keeps MICA input/output under output/mica_work
+    fallback_to_analytic: true # false = fail fast if MICA assets are missing
+
 # ---- Template Geometry Fusion ----
 fusion:
   knn: 8

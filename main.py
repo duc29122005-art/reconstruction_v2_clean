@@ -339,6 +339,7 @@ def run_single_video(
         postprocessor = TemplateFusionPostProcessor(
             output_folder=str(output_dir),
             template_cfg=cfg.get("template", {}),
+            face_model_cfg=cfg.get("face_model", {}),
             fusion_cfg=cfg.get("fusion", {}),
             texture_cfg=cfg.get("texture", {}),
             evaluation_cfg=cfg.get("evaluation", {}),

@@ -7,6 +7,10 @@ The default single-video path is now **template-guided reconstruction**:
 **DUSt3R** provides multi-view geometry, and a canonical face template fuses the
 observed geometry into a complete, inspectable face mesh.
 
+For identity-oriented geometry, the template backend can also be switched from
+the built-in analytic template to **MICA**. MICA is optional because it requires
+the external MICA repo, FLAME2020 assets, and the `mica.tar` checkpoint.
+
 The legacy **DUSt3R point cloud + Open3D Poisson** path remains available via
 `pipeline.mode: dust3r_poisson`.
 
@@ -29,7 +33,7 @@ Video(s)
   ├─ DUSt3RInference                     (DUSt3R official API)
   ├─ GlobalAligner                       (DUSt3R global_aligner)
   │
-  ├─ ParametricFaceTemplate              (complete canonical topology)
+  ├─ FaceModelBackend                   (analytic fallback or optional MICA)
   ├─ FaceGeometryFuser                   (DUSt3R points → template residuals)
   ├─ ReconstructionQualityEvaluator
   │
@@ -108,6 +112,22 @@ dust3r:
   checkpoint_path: checkpoints/dust3r/DUSt3R_ViTLarge_BaseDecoder_512_dpt.pth
 ```
 
+#### Optional MICA face-model backend
+
+MICA is not bundled. To use it as the canonical identity-shape backend:
+
+1. Clone the official MICA repository: https://github.com/Zielon/MICA
+2. Install MICA in its own environment.
+3. Download FLAME2020 from the FLAME website and place it under
+   `MICA/data/pretrained/FLAME2020/`.
+4. Download `mica.tar` and place it at `MICA/data/pretrained/mica.tar`, or set
+   `face_model.mica.checkpoint_path`.
+5. Set `MICA_ROOT` or `face_model.mica.root`.
+
+MICA is useful as a stronger neutral identity-shape prior. It does not create
+bank-grade fine geometry from a single 60px face crop by itself; the pipeline
+still needs many stable observations and the quality report must be inspected.
+
 ---
 
 ## Usage
@@ -163,6 +183,30 @@ pipeline:
   mode: "dust3r_poisson"
 ```
 
+### MICA face-model backend
+
+The default backend is the always-available analytic template:
+
+```yaml
+face_model:
+  backend: "analytic"
+```
+
+To use MICA:
+
+```yaml
+face_model:
+  backend: "mica"
+  mica:
+    root: "D:/congviec/MICA"
+    checkpoint_path: "D:/congviec/MICA/data/pretrained/mica.tar"
+    python_executable: "D:/miniconda/envs/mica/python.exe"
+    fallback_to_analytic: false
+```
+
+Keep `fallback_to_analytic: false` when you want the run to fail loudly if MICA
+assets are missing. Keep it `true` only for development smoke tests.
+
 ---
 
 ## Project Structure
@@ -190,7 +234,8 @@ Face3D/
 ├── enhancement/
 │   └── face_enhancer.py        # Deterministic crop enhancement for tiny faces
 ├── face_template/
-│   └── face_model.py           # Canonical face template fallback
+│   ├── face_model.py           # Canonical face template fallback
+│   └── mica_adapter.py         # Optional external MICA backend adapter
 ├── fusion/
 │   ├── geometry_fusion.py      # Template-space residual geometry fusion
 │   └── identity_geometry_state.py # Persistent per-vertex identity fusion state
@@ -250,6 +295,9 @@ Edit `config/config.yaml` to tune the pipeline.  Key settings:
 | `face.min_face_size` | 60 | Min face size (px). **Do not lower** — small thresholds make the detector lock onto background noise (see CLAUDE.md) |
 | `enhancement.enabled` | true | Apply deterministic local enhancement to tiny face crops |
 | `enhancement.method` | `opencv_detail` | Lanczos + CLAHE + unsharp fallback; no external face hallucination model required |
+| `face_model.backend` | `analytic` | Canonical face model backend. Use `mica` only after configuring external MICA assets |
+| `face_model.mica.root` | empty | Local clone of `Zielon/MICA`, or set `MICA_ROOT` |
+| `face_model.mica.fallback_to_analytic` | true | If true, missing MICA assets fall back to the analytic template; set false for production validation |
 | `quality.blur_threshold` | 3.0 | Laplacian variance threshold (tuned low for small faces in wide-angle cams) |
 | `selection.min_yaw_diff_deg` | 10.0 | Min yaw gap between frames |
 | `selection.max_total_frames` | 40 | Frame selection cap |
@@ -331,6 +379,19 @@ pytest tests/test_reconstruction.py -v  # requires open3d
 
 ## Extending the Pipeline
 
+### Replace the analytic template with MICA
+
+`face_template/mica_adapter.py` keeps MICA behind the same canonical-template
+boundary used by the rest of the pipeline. The current integration calls MICA's
+official `demo.py` on selected aligned crops, loads the generated `mesh.obj` or
+`mesh.ply`, aggregates multiple outputs by vertex-wise median, and then lets
+`FaceGeometryFuser` apply DUSt3R residual geometry and texture fusion.
+
+This makes MICA a stronger identity-shape initializer, not a replacement for the
+multi-observation fusion logic. For uncontrolled videos with many 60px faces,
+the practical target is a stable identity-shaped FLAME/MICA mesh plus observed
+texture and confidence reporting, not hallucinated pores or eyelid detail.
+
 ### Replace DUSt3R with MASt3R
 
 1. Install MASt3R (uses the same API as DUSt3R).
@@ -348,5 +409,7 @@ from mast3r.model import AsymmetricMASt3R  # instead of AsymmetricCroCo3DStereo
 
 - **DUSt3R**: Wang et al. "DUSt3R: Geometric 3D Vision Made Easy." CVPR 2024.
   https://arxiv.org/abs/2312.14132
+- **MICA**: Zielonka et al. "Towards Metrical Reconstruction of Human Faces."
+  https://github.com/Zielon/MICA
 - **InsightFace**: https://github.com/deepinsight/insightface
 - **Open3D**: http://www.open3d.org/

@@ -643,3 +643,55 @@ Video(s)
 - Added `fusion/identity_geometry_state.py` as a persistent per-vertex identity geometry state with confidence, variance, visibility count, last updated frame, source observation ID, and coarse semantic regions.
 - Added `tests/test_identity_observations.py` covering observation metadata, identity association, IoU fallback, coverage-aware selection, and geometry-state updates.
 - The current CLI path is not switched yet. These modules are the integration foundation for replacing the single-largest-face tracker flow safely in a later pass.
+
+### [2026-07-06] - MICA backend adapter for identity-shape template
+
+**Context**: User feedback after inspecting rendered output: the analytic
+template-fusion mesh is still not close enough to an identity-grade 3D face.
+The requested direction is to use MICA as the face model backend.
+
+**Implemented architecture change**:
+
+1. Added `face_template/mica_adapter.py`:
+   - wraps the official external `Zielon/MICA` repo through `demo.py`;
+   - validates `MICA_ROOT`/`face_model.mica.root`, `mica.tar`, and FLAME2020;
+   - writes selected aligned crops into a MICA input folder;
+   - loads generated `mesh.obj` or `mesh.ply` files with `trimesh`;
+   - aggregates multiple MICA outputs by vertex-wise median;
+   - returns a `CanonicalFaceTemplate`, preserving the existing fusion boundary.
+2. Added `face_model` config:
+   - `backend: analytic | mica`;
+   - `face_model.mica.root`;
+   - `face_model.mica.checkpoint_path`;
+   - `face_model.mica.python_executable`;
+   - `face_model.mica.max_input_frames`;
+   - `face_model.mica.timeout_sec`;
+   - `face_model.mica.keep_workdir`;
+   - `face_model.mica.fallback_to_analytic`.
+3. Updated `TemplateFusionPostProcessor` to choose the face-model backend before
+   DUSt3R residual fusion.
+4. Kept `main.py` config-driven: MICA is not hard-coded into orchestration.
+5. Added tests for MICA mesh loading and analytic fallback behavior.
+
+**Important production note**:
+
+- MICA is an external runtime dependency and cannot run until the local MICA
+  repo, `mica.tar`, and FLAME2020 assets are installed.
+- For production validation, set `fallback_to_analytic: false` so missing MICA
+  assets fail loudly instead of silently returning the analytic template.
+- MICA improves the neutral identity-shape prior, but it does not recover true
+  fine-grained banking-grade geometry from uncontrolled 60x60 pixel faces by
+  itself. The project still needs per-identity multi-observation selection,
+  pose/expression normalization, region-level geometry fusion, and explicit
+  observed-vs-prior quality reporting.
+
+**Expected role of MICA in the target eKYC-style pipeline**:
+
+```text
+identity observations
+  -> coverage-aware crop selection
+  -> MICA neutral identity shape
+  -> DUSt3R/MASt3R depth residuals in canonical space
+  -> confidence-weighted identity geometry fusion
+  -> UV texture fusion and quality report
+```
