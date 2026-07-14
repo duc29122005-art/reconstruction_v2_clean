@@ -427,6 +427,62 @@ class SqliteControlPlaneRegistry:
             schema_version=row["schema_version"],
         )
 
+    def package_exists(self, *, run_id: str, stage_id: str, version: int) -> bool:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM package_refs WHERE run_id=? AND stage_id=? AND version=?",
+                (run_id, stage_id, version),
+            ).fetchone()
+        return row is not None
+
+    def list_package_refs(self, *, run_id: str | None = None) -> tuple[PackageRef, ...]:
+        query = "SELECT * FROM package_refs"
+        parameters: tuple[Any, ...] = ()
+        if run_id is not None:
+            query += " WHERE run_id=?"
+            parameters = (run_id,)
+        query += " ORDER BY run_id, stage_id, version"
+        with self._connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return tuple(
+            PackageRef(
+                run_id=row["run_id"],
+                stage_id=row["stage_id"],
+                version=f"v{int(row['version']):03d}",
+                package_path=row["package_path"],
+                content_hash=row["content_hash"],
+                archive_hash=row["archive_hash"],
+                terminal_status=row["terminal_status"],
+                stage_definition_hash=row["stage_definition_hash"],
+                schema_name=row["schema_name"],
+                schema_version=row["schema_version"],
+            )
+            for row in rows
+        )
+
+    def get_stage_attempt_record(
+        self, *, run_id: str, stage_id: str, version: int
+    ) -> dict[str, Any]:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM stage_attempts WHERE run_id=? AND stage_id=? AND version=?",
+                (run_id, stage_id, version),
+            ).fetchone()
+        if row is None:
+            raise StageAttemptNotFoundError(f"{run_id}/{stage_id}/v{version:03d}")
+        return dict(row)
+
+    def list_stage_attempts(self, *, run_id: str | None = None) -> tuple[dict[str, Any], ...]:
+        query = "SELECT * FROM stage_attempts"
+        parameters: tuple[Any, ...] = ()
+        if run_id is not None:
+            query += " WHERE run_id=?"
+            parameters = (run_id,)
+        query += " ORDER BY run_id, stage_id, version"
+        with self._connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return tuple(dict(row) for row in rows)
+
     def add_audit_record(
         self,
         *,

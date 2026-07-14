@@ -48,6 +48,10 @@ class PackageNotFoundError(RegistryError):
     pass
 
 
+class AuditRecordError(RegistryError):
+    pass
+
+
 class ConcurrentStateTransitionError(RegistryError):
     pass
 
@@ -108,4 +112,3 @@ class ControlPlaneRegistry(Protocol):
     def register_package(self, package_ref: PackageRef) -> None: ...
 
     def get_package(self, *, run_id: str, stage_id: str, version: int) -> PackageRef: ...
-

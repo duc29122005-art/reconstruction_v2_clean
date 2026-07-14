@@ -98,6 +98,65 @@ class SqliteLeaseStore:
             raise WorkspaceNotFoundError(workspace_id)
         return dict(row)
 
+    def list_workspaces(self, *, run_id: str | None = None) -> tuple[dict[str, object], ...]:
+        query = "SELECT * FROM workspaces"
+        parameters: tuple[object, ...] = ()
+        if run_id is not None:
+            query += " WHERE run_id=?"
+            parameters = (run_id,)
+        query += " ORDER BY run_id, stage_id, version"
+        with self._connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return tuple(dict(row) for row in rows)
+
+    def get_lease_record(self, workspace_id: str) -> dict[str, object] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM leases WHERE workspace_id=?", (workspace_id,)
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def mark_expired_active_leases_stale(self) -> tuple[str, ...]:
+        now = _utc_now()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT leases.workspace_id
+                     FROM leases
+                     JOIN workspaces ON workspaces.workspace_id = leases.workspace_id
+                    WHERE leases.lease_status='active'
+                      AND leases.expires_at_utc <= ?
+                      AND workspaces.lifecycle_status='running'""",
+                (now,),
+            ).fetchall()
+            workspace_ids = tuple(str(row["workspace_id"]) for row in rows)
+            for workspace_id in workspace_ids:
+                connection.execute(
+                    "UPDATE workspaces SET lifecycle_status='stale', updated_at_utc=? WHERE workspace_id=?",
+                    (now, workspace_id),
+                )
+        return workspace_ids
+
+    def release_terminal_attempt_leases(self) -> tuple[str, ...]:
+        now = _utc_now()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT leases.workspace_id
+                     FROM leases
+                     JOIN workspaces ON workspaces.workspace_id = leases.workspace_id
+                     JOIN stage_attempts ON stage_attempts.attempt_id = workspaces.attempt_id
+                    WHERE leases.lease_status='active'
+                      AND stage_attempts.execution_status IN ('succeeded', 'failed', 'skipped')"""
+            ).fetchall()
+            workspace_ids = tuple(str(row["workspace_id"]) for row in rows)
+            for workspace_id in workspace_ids:
+                connection.execute(
+                    """UPDATE leases
+                          SET lease_status='released', last_heartbeat_utc=?
+                        WHERE workspace_id=? AND lease_status='active'""",
+                    (now, workspace_id),
+                )
+        return workspace_ids
+
     def acquire(self, *, workspace_id: str, owner_id: str, ttl_seconds: int) -> LeaseRef:
         _validate_ttl_owner(ttl_seconds, owner_id)
         now = _utc_datetime()
