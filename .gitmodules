@@ -1,0 +1,3 @@
+[submodule "external/MICA"]
+	path = external/MICA
+	url = https://github.com/Zielon/MICA.git
