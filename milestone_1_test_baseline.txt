@@ -1,0 +1,13 @@
+﻿.......s................................................................ [ 71%]
+..........................s..                                            [100%]
+============================== warnings summary ===============================
+C:\Users\Admin\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\config\__init__.py:1345
+  C:\Users\Admin\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\config\__init__.py:1345: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; anyio
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+99 passed, 2 skipped, 1 warning in 19.54s
+
+Baseline classification:
+- skipped: filesystem acceptance tests requiring symlink/junction privileges on this host.
+- warning: known PytestAssertRewriteWarning for already-imported anyio during pytest startup.

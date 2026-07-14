@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "artifact_descriptor.schema.json",
+  "title": "Contract Artifact Descriptor",
+  "type": "object",
+  "required": [
+    "relative_path",
+    "media_type",
+    "semantic_role",
+    "checksum",
+    "size_bytes"
+  ],
+  "properties": {
+    "relative_path": {"type": "string"},
+    "media_type": {"type": "string"},
+    "semantic_role": {"type": "string"},
+    "checksum": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "size_bytes": {"type": "integer", "minimum": 0},
+    "tensor": {
+      "type": ["object", "null"],
+      "required": ["shape", "dtype", "axis_semantics"],
+      "properties": {
+        "shape": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "dtype": {"type": "string"},
+        "axis_semantics": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "coordinate_system": {
+      "type": ["object", "null"],
+      "required": ["descriptor_name", "descriptor_version"],
+      "properties": {
+        "descriptor_name": {"type": "string"},
+        "descriptor_version": {"type": "string"},
+        "transform_chain_ref": {"type": ["string", "null"]}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -16,6 +16,7 @@ def test_rejects_absolute_path(tmp_path) -> None:
         secure_resolve(tmp_path, str((tmp_path / "absolute").resolve()))
 
 
+@pytest.mark.filesystem_acceptance
 def test_rejects_symlink_escape(tmp_path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -30,6 +31,7 @@ def test_rejects_symlink_escape(tmp_path) -> None:
         secure_resolve(root, "link/secret.txt")
 
 
+@pytest.mark.windows_acceptance
 @pytest.mark.skipif(os.name != "nt", reason="Windows junction semantics")
 def test_rejects_windows_junction_escape(tmp_path) -> None:
     outside = tmp_path / "outside_junction"
@@ -51,4 +53,3 @@ def test_rejects_windows_junction_escape(tmp_path) -> None:
 def test_internal_paths_are_canonical_posix(tmp_path) -> None:
     resolved = secure_resolve(tmp_path, r"run\stage\v001.inprogress")
     assert resolved.relative_to(tmp_path).as_posix() == "run/stage/v001.inprogress"
-

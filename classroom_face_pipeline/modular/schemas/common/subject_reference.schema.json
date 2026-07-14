@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "subject_reference.schema.json",
+  "title": "Subject Reference",
+  "type": "object",
+  "required": ["subject_type", "subject_key", "parent_refs"],
+  "properties": {
+    "subject_type": {
+      "enum": [
+        "video",
+        "frame",
+        "detection",
+        "tracklet",
+        "identity",
+        "sample",
+        "dataset",
+        "model",
+        "global"
+      ]
+    },
+    "subject_key": {"type": "string", "minLength": 1},
+    "parent_refs": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    }
+  },
+  "additionalProperties": false
+}

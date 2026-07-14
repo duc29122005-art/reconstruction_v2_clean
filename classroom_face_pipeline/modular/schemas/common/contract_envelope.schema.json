@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contract_envelope.schema.json",
+  "title": "Contract Envelope",
+  "type": "object",
+  "required": [
+    "schema_name",
+    "schema_version",
+    "producer",
+    "inputs",
+    "subject",
+    "artifacts",
+    "metrics",
+    "provenance"
+  ],
+  "properties": {
+    "schema_name": {"type": "string"},
+    "schema_version": {"type": "string"},
+    "producer": {"$ref": "package_reference.schema.json"},
+    "inputs": {"type": "array"},
+    "subject": {"$ref": "subject_reference.schema.json"},
+    "artifacts": {
+      "type": "array",
+      "items": {"$ref": "artifact_descriptor.schema.json"}
+    },
+    "metrics": {"type": "object"},
+    "provenance": {"type": "object"}
+  },
+  "additionalProperties": false
+}

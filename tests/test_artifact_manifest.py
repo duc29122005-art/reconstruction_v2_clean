@@ -73,6 +73,7 @@ def test_artifact_checksum_mismatch_is_rejected(tmp_path) -> None:
         validate_declared_artifacts(tmp_path, (descriptor,), ArtifactPolicy())
 
 
+@pytest.mark.filesystem_acceptance
 def test_symlink_escape_is_rejected(tmp_path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -93,4 +94,3 @@ def test_symlink_escape_is_rejected(tmp_path) -> None:
     )
     with pytest.raises(WorkspacePathError):
         validate_declared_artifacts(root, (descriptor,), ArtifactPolicy())
-

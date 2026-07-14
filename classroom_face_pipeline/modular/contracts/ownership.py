@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .errors import OwnershipPolicyError
+
+
+@dataclass(frozen=True)
+class StageOwnershipPolicy:
+    stage_id: str
+    allowed_roles: frozenset[str]
+    forbidden_roles: frozenset[str]
+
+    def validate_roles(self, roles: tuple[str, ...]) -> None:
+        forbidden = sorted(set(roles) & self.forbidden_roles)
+        if forbidden:
+            raise OwnershipPolicyError(
+                f"CONTRACT_FORBIDDEN_ARTIFACT_ROLE: {self.stage_id}: {', '.join(forbidden)}"
+            )
+        unknown = sorted(role for role in roles if role not in self.allowed_roles and role not in self.forbidden_roles)
+        if unknown:
+            raise OwnershipPolicyError(
+                f"CONTRACT_UNKNOWN_ARTIFACT_ROLE: {self.stage_id}: {', '.join(unknown)}"
+            )
+
+
+class OwnershipCatalog:
+    def __init__(self, policies: tuple[StageOwnershipPolicy, ...]) -> None:
+        self._policies = {policy.stage_id: policy for policy in policies}
+
+    def policy_for(self, stage_id: str) -> StageOwnershipPolicy:
+        try:
+            return self._policies[stage_id]
+        except KeyError as exc:
+            raise OwnershipPolicyError(f"No ownership policy for stage: {stage_id}") from exc
+
+    def validate(self, stage_id: str, roles: tuple[str, ...]) -> None:
+        self.policy_for(stage_id).validate_roles(roles)
+
+    @property
+    def semantic_roles(self) -> frozenset[str]:
+        values: set[str] = set()
+        for policy in self._policies.values():
+            values.update(policy.allowed_roles)
+            values.update(policy.forbidden_roles)
+        return frozenset(values)
+
+
+def default_ownership_catalog() -> OwnershipCatalog:
+    return OwnershipCatalog(
+        (
+            StageOwnershipPolicy(
+                stage_id="08_canonical_shape",
+                allowed_roles=frozenset(
+                    {
+                        "canonical_shape_coefficients",
+                        "canonical_base_mesh",
+                        "geometry_uncertainty",
+                        "geometry_prior",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "neutral_expression",
+                        "neutral_jaw",
+                        "approved_neutral_rig",
+                        "emotion_preset",
+                    }
+                ),
+            ),
+            StageOwnershipPolicy(
+                stage_id="10_expression_refinement",
+                allowed_roles=frozenset(
+                    {
+                        "refinement_delta",
+                        "effective_refined_expression",
+                        "regional_confidence",
+                        "rollback_mask",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "canonical_shape_estimate",
+                        "neutral_expression",
+                        "neutral_rig",
+                        "emotion_preset",
+                    }
+                ),
+            ),
+            StageOwnershipPolicy(
+                stage_id="11_neutral_rig",
+                allowed_roles=frozenset(
+                    {
+                        "neutral_expression",
+                        "neutral_jaw_pose",
+                        "neutral_candidate_manifest",
+                        "regional_uncertainty",
+                        "neutral_preview_mesh",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "canonical_shape_coefficients",
+                        "shape_estimate",
+                        "temporal_fitting_sequence",
+                        "emotion_delta",
+                    }
+                ),
+            ),
+            StageOwnershipPolicy(
+                stage_id="12_emotion_presets",
+                allowed_roles=frozenset(
+                    {
+                        "emotion_delta",
+                        "emotion_preset",
+                        "preset_validation",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "shape_reconstruction",
+                        "temporal_fitting",
+                        "expression_refinement",
+                    }
+                ),
+            ),
+        )
+    )
+

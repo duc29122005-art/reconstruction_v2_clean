@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "package_reference.schema.json",
+  "title": "Package Reference",
+  "type": "object",
+  "required": [
+    "run_id",
+    "stage_id",
+    "version",
+    "package_path",
+    "content_hash",
+    "archive_hash",
+    "terminal_status",
+    "stage_definition_hash",
+    "schema_name",
+    "schema_version"
+  ],
+  "properties": {
+    "run_id": {"type": "string"},
+    "stage_id": {"type": "string"},
+    "version": {"type": "string", "pattern": "^v[0-9]{3,}$"},
+    "package_path": {"type": "string"},
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "archive_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "terminal_status": {"enum": ["SUCCESS", "FAILED"]},
+    "stage_definition_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "schema_name": {"type": "string"},
+    "schema_version": {"type": "string"}
+  },
+  "additionalProperties": false
+}
