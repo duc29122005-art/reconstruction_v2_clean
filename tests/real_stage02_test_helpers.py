@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from classroom_face_pipeline.modular.adapters import (
+    DetectionBatchResult,
+    FaceDetection,
+    InsightFaceResourceManifest,
+    ModelFileRef,
+)
+from classroom_face_pipeline.modular.policies import DetectionQualityPolicy
+from classroom_face_pipeline.modular.runtime import (
+    ControlPlaneApplicationService,
+    ExecutionProfile,
+    WorkerRegistry,
+)
+from classroom_face_pipeline.modular.real_workers import (
+    RealStage01VideoIndexWorker,
+    RealStage02DetectionWorker,
+)
+
+
+def resource(embedding_dimension=4, fixture_only=False):
+    return InsightFaceResourceManifest(
+        resource_name="insightface_detection",
+        resource_version="1.0.0",
+        model_pack="buffalo_l",
+        model_files=(ModelFileRef("detector.onnx", "sha256:" + "2" * 64, 321),),
+        detector_name="scrfd",
+        detector_input_size=(640, 640),
+        embedding_dimension=embedding_dimension,
+        allowed_execution_profiles=("development", "production"),
+        fixture_only=fixture_only,
+    )
+
+
+@dataclass
+class FakeDetectionAdapter:
+    resource_manifest: InsightFaceResourceManifest
+    detections_per_frame: tuple[tuple[FaceDetection, ...], ...]
+    fixture_only: bool = False
+    fail: bool = False
+    adapter_name: str = "fake_insightface_adapter"
+    adapter_version: str = "1.0.0"
+
+    def detect_batch(self, frames, *, device_context):
+        if self.fail:
+            raise RuntimeError("MODEL_CHECKPOINT_LOAD_FAILED")
+        return DetectionBatchResult(
+            detections_by_frame=self.detections_per_frame[: len(frames)],
+            provider="CPUExecutionProvider",
+            device=device_context.device,
+            precision=device_context.precision,
+            model_manifest_hash=self.resource_manifest.manifest_hash,
+        )
+
+
+def fake_detection(size=60.0, score=0.9, embedding_valid=False):
+    policy = DetectionQualityPolicy()
+    embedding = (0.1, 0.2, 0.3, 0.4) if embedding_valid else None
+    return FaceDetection(
+        bbox_xyxy=(10.0, 10.0, 10.0 + size, 10.0 + size),
+        landmarks_5_xy=((20.0, 25.0), (55.0, 25.0), (40.0, 40.0), (25.0, 55.0), (55.0, 55.0)),
+        detection_score=score,
+        embedding=embedding,
+        embedding_valid=embedding_valid,
+        embedding_quality_reason=policy.embedding_reason(width=size, height=size, score=score),
+        face_width_pixels=size,
+        face_height_pixels=size,
+        detection_valid=policy.detection_valid(width=size, height=size, score=score),
+        landmarks_valid=True,
+    )
+
+
+def service_with_stage01_stage02(tmp_path, detection_adapter, decoder=None, profile=ExecutionProfile.DEVELOPMENT):
+    workers = WorkerRegistry()
+    workers.register("01_video_index", RealStage01VideoIndexWorker(decoder=decoder))
+    workers.register(
+        "02_detection",
+        RealStage02DetectionWorker(detection_adapter=detection_adapter, decoder=decoder),
+    )
+    return ControlPlaneApplicationService(
+        registry_path=tmp_path / "registry.sqlite3",
+        package_store=tmp_path / "packages",
+        execution_profile=profile,
+        worker_registry=workers,
+    )

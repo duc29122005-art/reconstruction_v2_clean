@@ -92,13 +92,7 @@ class OpenCvVideoDecoderAdapter:
                     presentation_timestamp=None,
                     timestamp_seconds=timestamp_ms / 1000.0,
                     decode_status="decoded",
-                    frame_checksum=canonical_hash(
-                        {
-                            "shape": tuple(int(value) for value in frame.shape),
-                            "sum": int(frame.sum()),
-                            "index": index,
-                        }
-                    ),
+                    frame_checksum=frame_identity_hash(frame, index),
                 )
                 index += 1
         finally:
@@ -119,3 +113,12 @@ class OpenCvVideoDecoderAdapter:
         finally:
             cap.release()
 
+
+def frame_identity_hash(frame: object, frame_index: int) -> str:
+    return canonical_hash(
+        {
+            "shape": tuple(int(value) for value in frame.shape),
+            "sum": int(frame.sum()),
+            "index": frame_index,
+        }
+    )

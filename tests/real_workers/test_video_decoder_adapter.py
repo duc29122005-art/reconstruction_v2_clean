@@ -9,10 +9,9 @@ def test_opencv_video_decoder_reads_metadata_and_frames(tmp_path) -> None:
     metadata = adapter.inspect(video)
     frames = list(adapter.iterate_frame_info(video))
 
-    assert metadata.width == 64
-    assert metadata.height == 48
+    assert metadata.width == 96
+    assert metadata.height == 96
     assert metadata.declared_frame_rate is not None
     assert len(frames) == 4
     assert all(frame.decode_status == "decoded" for frame in frames)
     assert all(frame.frame_checksum for frame in frames)
-

@@ -82,6 +82,7 @@ class ResolvedStageInput:
 class WorkerExecutionContext:
     resolved_input: ResolvedStageInput
     workspace_capability: Any
+    package_store: Path
     device_context: DeviceContext
     deterministic_context: DeterministicContext
     execution_profile: ExecutionProfile
@@ -581,6 +582,7 @@ class ControlPlaneApplicationService:
                 execution_profile=self.execution_profile,
             ),
             workspace_capability=cap,
+            package_store=self.package_store,
             device_context=DeviceContext(),
             deterministic_context=DeterministicContext.derive(
                 global_seed=1,
