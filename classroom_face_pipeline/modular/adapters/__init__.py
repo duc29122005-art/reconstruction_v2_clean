@@ -14,21 +14,31 @@ from .insightface_adapter import (
 )
 from .model_resources import InsightFaceResourceManifest, ModelFileRef
 from .tracking_adapter import BaselineTrackingAdapter, TrackingAdapter, TrackingBatchResult
+from .landmark_adapter import (
+    DeterministicOriginalLandmarkAdapter,
+    LandmarkBatchResult,
+    OriginalLandmarkAdapter,
+    validate_landmark_batch,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
     "DecodedFrameInfo",
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
+    "DeterministicOriginalLandmarkAdapter",
     "FaceDetection",
     "FaceDetectionAdapter",
     "InsightFaceAdapter",
     "InsightFaceResourceManifest",
+    "LandmarkBatchResult",
     "ModelFileRef",
     "OpenCvVideoDecoderAdapter",
+    "OriginalLandmarkAdapter",
     "TrackingAdapter",
     "TrackingBatchResult",
     "VideoDecoderAdapter",
     "VideoStreamMetadata",
     "validate_detection_batch",
+    "validate_landmark_batch",
 ]
