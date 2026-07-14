@@ -13,8 +13,10 @@ from .insightface_adapter import (
     validate_detection_batch,
 )
 from .model_resources import InsightFaceResourceManifest, ModelFileRef
+from .tracking_adapter import BaselineTrackingAdapter, TrackingAdapter, TrackingBatchResult
 
 __all__ = [
+    "BaselineTrackingAdapter",
     "DecodedFrameInfo",
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
@@ -24,6 +26,8 @@ __all__ = [
     "InsightFaceResourceManifest",
     "ModelFileRef",
     "OpenCvVideoDecoderAdapter",
+    "TrackingAdapter",
+    "TrackingBatchResult",
     "VideoDecoderAdapter",
     "VideoStreamMetadata",
     "validate_detection_batch",
