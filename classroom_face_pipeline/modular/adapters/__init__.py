@@ -20,6 +20,12 @@ from .landmark_adapter import (
     OriginalLandmarkAdapter,
     validate_landmark_batch,
 )
+from .enhancement_adapter import (
+    DeterministicTemporalEnhancementAdapter,
+    TemporalEnhancementAdapter,
+    TemporalEnhancementBatchResult,
+    validate_enhancement_batch,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -27,6 +33,7 @@ __all__ = [
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
     "DeterministicOriginalLandmarkAdapter",
+    "DeterministicTemporalEnhancementAdapter",
     "FaceDetection",
     "FaceDetectionAdapter",
     "InsightFaceAdapter",
@@ -37,8 +44,11 @@ __all__ = [
     "OriginalLandmarkAdapter",
     "TrackingAdapter",
     "TrackingBatchResult",
+    "TemporalEnhancementAdapter",
+    "TemporalEnhancementBatchResult",
     "VideoDecoderAdapter",
     "VideoStreamMetadata",
     "validate_detection_batch",
+    "validate_enhancement_batch",
     "validate_landmark_batch",
 ]
