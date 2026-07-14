@@ -34,7 +34,7 @@ from .base import (
     StageAttemptNotFoundError,
     StageAttemptRef,
 )
-from .schema import SCHEMA_VERSION
+from .schema import SCHEMA_VERSION, migration_resource
 
 
 _EXECUTION_TRANSITIONS = {
@@ -69,15 +69,16 @@ class SqliteControlPlaneRegistry:
         return connection
 
     def _initialize(self) -> None:
-        migration_path = Path(__file__).parent / "migrations" / "0001_initial.sql"
-        sql = migration_path.read_text(encoding="utf-8")
         with self._connect() as connection:
             connection.execute("PRAGMA journal_mode = WAL")
-            connection.executescript(sql)
-            connection.execute(
-                "INSERT OR IGNORE INTO schema_migrations(version, applied_at_utc) VALUES (?, ?)",
-                (SCHEMA_VERSION, _utc_now()),
-            )
+            for version in range(1, SCHEMA_VERSION + 1):
+                migration_path = Path(__file__).parent / migration_resource(version)
+                sql = migration_path.read_text(encoding="utf-8")
+                connection.executescript(sql)
+                connection.execute(
+                    "INSERT OR IGNORE INTO schema_migrations(version, applied_at_utc) VALUES (?, ?)",
+                    (version, _utc_now()),
+                )
 
     def create_run(self, run: RunDefinition) -> None:
         payload = canonical_json_bytes(run).decode("utf-8").strip()
@@ -494,4 +495,3 @@ def _canonical_json_text(value: Any) -> str:
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
