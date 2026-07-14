@@ -276,8 +276,7 @@ class FixtureStageWorker:
                 )
             )
         if stage_id == "17_dataset":
-            manifest = _write_dataset_manifest(cap, context)
-            artifacts.append(manifest)
+            artifacts.extend(_write_dataset_manifests(cap, context))
         semantic = SemanticManifest(
             stage_definition_hash=context.resolved_input.stage_definition.definition_hash,
             resolved_inputs=tuple(
@@ -362,6 +361,26 @@ def _fixture_payload(stage_id: str, context: WorkerExecutionContext) -> dict[str
             "uncertain": ["sample_happy_right_15"],
             "rejected": ["sample_sad_down_15"],
         }
+    elif stage_id == "14_compositing":
+        base["composite_modes"] = [
+            "nearest_pose",
+            "small_warp",
+            "face_only_fallback",
+            "transparent_fallback",
+        ]
+    elif stage_id == "15_domain_degradation":
+        base["variants"] = [
+            {
+                "semantic_base_key": "fixture_semantic_base",
+                "variant_key": "fixture_semantic_base_variant_seed_1",
+                "seed": 1,
+            },
+            {
+                "semantic_base_key": "fixture_semantic_base",
+                "variant_key": "fixture_semantic_base_variant_seed_2",
+                "seed": 2,
+            },
+        ]
     elif stage_id == "18_training":
         base["model"] = {"fixture_weights": True, "publication_eligible": False}
     elif stage_id == "19_evaluation":
@@ -429,7 +448,25 @@ def _write_fixture_pngs(
     return tuple(descriptors)
 
 
-def _write_dataset_manifest(cap: Any, context: WorkerExecutionContext) -> ArtifactDescriptor:
+def _write_dataset_manifests(cap: Any, context: WorkerExecutionContext) -> tuple[ArtifactDescriptor, ...]:
+    snapshot = cap.write_text(
+        "dataset/map_snapshot_manifest.json",
+        json.dumps(
+            {
+                "fixture_only": True,
+                "accepted_execution_statuses": ["succeeded"],
+                "accepted_gate_statuses": ["approved"],
+                "items": [
+                    {
+                        "identity_key": "fixture_identity",
+                        "sample_count": 15,
+                        "eligibility_decision": "accepted",
+                    }
+                ],
+            },
+            sort_keys=True,
+        ),
+    )
     path = cap.write_text(
         "dataset/synthetic_dataset_manifest.json",
         json.dumps(
@@ -444,12 +481,21 @@ def _write_dataset_manifest(cap: Any, context: WorkerExecutionContext) -> Artifa
             sort_keys=True,
         ),
     )
-    return ArtifactDescriptor(
-        relative_path=path.relative_to(cap.root_path).as_posix(),
-        semantic_role="dataset_manifest",
-        media_type="application/json",
-        checksum=file_sha256(path),
-        size_bytes=path.stat().st_size,
+    return (
+        ArtifactDescriptor(
+            relative_path=snapshot.relative_to(cap.root_path).as_posix(),
+            semantic_role="map_snapshot_manifest",
+            media_type="application/json",
+            checksum=file_sha256(snapshot),
+            size_bytes=snapshot.stat().st_size,
+        ),
+        ArtifactDescriptor(
+            relative_path=path.relative_to(cap.root_path).as_posix(),
+            semantic_role="dataset_manifest",
+            media_type="application/json",
+            checksum=file_sha256(path),
+            size_bytes=path.stat().st_size,
+        ),
     )
 
 
