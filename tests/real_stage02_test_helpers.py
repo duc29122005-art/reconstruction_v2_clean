@@ -20,6 +20,7 @@ from classroom_face_pipeline.modular.real_workers import (
     RealStage01VideoIndexWorker,
     RealStage02DetectionWorker,
     RealStage03TrackingWorker,
+    RealStage04CropContextWorker,
 )
 
 
@@ -104,6 +105,30 @@ def service_with_stage01_stage02_stage03(
         RealStage02DetectionWorker(detection_adapter=detection_adapter, decoder=decoder),
     )
     workers.register("03_tracking", tracking_worker or RealStage03TrackingWorker())
+    return ControlPlaneApplicationService(
+        registry_path=tmp_path / "registry.sqlite3",
+        package_store=tmp_path / "packages",
+        execution_profile=profile,
+        worker_registry=workers,
+    )
+
+
+def service_with_stage01_to_stage04(
+    tmp_path,
+    detection_adapter,
+    decoder=None,
+    profile=ExecutionProfile.DEVELOPMENT,
+    tracking_worker=None,
+    crop_worker=None,
+):
+    workers = WorkerRegistry()
+    workers.register("01_video_index", RealStage01VideoIndexWorker(decoder=decoder))
+    workers.register(
+        "02_detection",
+        RealStage02DetectionWorker(detection_adapter=detection_adapter, decoder=decoder),
+    )
+    workers.register("03_tracking", tracking_worker or RealStage03TrackingWorker())
+    workers.register("04_context_crops", crop_worker or RealStage04CropContextWorker(decoder=decoder))
     return ControlPlaneApplicationService(
         registry_path=tmp_path / "registry.sqlite3",
         package_store=tmp_path / "packages",

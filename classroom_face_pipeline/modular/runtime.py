@@ -191,7 +191,7 @@ def fixture_stage_definition(stage_id: str) -> StageDefinition:
         "01_video_index": (),
         "02_detection": ("01_video_index",),
         "03_tracking": ("02_detection",),
-        "04_context_crops": ("03_tracking",),
+        "04_context_crops": ("01_video_index", "02_detection", "03_tracking"),
         "05_quality_selection": ("04_context_crops",),
         "06_original_branch": ("05_quality_selection",),
         "07_enhancement": ("05_quality_selection", "06_original_branch"),
