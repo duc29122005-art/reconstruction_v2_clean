@@ -73,7 +73,7 @@ class SqliteLeaseStore:
             "allocated": {"running", "abandoned"},
             "running": {"stale", "allocated", "finalizing", "abandoned"},
             "stale": {"running", "abandoned"},
-            "finalizing": set(),
+            "finalizing": {"abandoned"},
             "abandoned": set(),
         }
         if new_status not in allowed.get(expected_status, set()):
@@ -284,4 +284,3 @@ def _format_utc(value: datetime) -> str:
 
 def _parse_utc(value: str) -> datetime:
     return datetime.fromisoformat(value).astimezone(timezone.utc)
-
