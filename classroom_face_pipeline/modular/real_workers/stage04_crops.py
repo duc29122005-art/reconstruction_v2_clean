@@ -242,6 +242,7 @@ def _crop_detection(
         "context_transform_ref": "transforms/crop_transforms.jsonl#frame_to_context",
         "source_face_width": source_face_width,
         "source_face_height": source_face_height,
+        "landmarks_5_xy": detection.get("landmarks_5_xy", []),
         "output_face_size": list(policy.face_output_size),
         "output_context_size": list(policy.context_output_size),
         "effective_face_upscale_factor": max(policy.face_output_size) / max(1.0, max(source_face_width, source_face_height)),
@@ -408,4 +409,3 @@ def _plain(value: Any) -> Any:
 
 def _safe_key(value: str) -> str:
     return "".join(char if char.isalnum() or char in "-_" else "_" for char in value)
-
