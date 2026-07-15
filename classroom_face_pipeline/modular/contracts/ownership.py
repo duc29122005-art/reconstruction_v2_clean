@@ -55,16 +55,23 @@ def default_ownership_catalog() -> OwnershipCatalog:
                     {
                         "canonical_shape_coefficients",
                         "canonical_base_mesh",
+                        "shape_only_mesh",
                         "geometry_uncertainty",
                         "geometry_prior",
+                        "frame_aggregation_weights",
+                        "cross_branch_agreement",
+                        "shape_model_provenance",
                     }
                 ),
                 forbidden_roles=frozenset(
                     {
                         "neutral_expression",
                         "neutral_jaw",
+                        "neutral_rig",
                         "approved_neutral_rig",
                         "emotion_preset",
+                        "temporal_expression",
+                        "rendered_face",
                     }
                 ),
             ),
@@ -126,4 +133,3 @@ def default_ownership_catalog() -> OwnershipCatalog:
             ),
         )
     )
-
