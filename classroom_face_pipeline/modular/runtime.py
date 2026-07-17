@@ -200,7 +200,7 @@ def fixture_stage_definition(stage_id: str) -> StageDefinition:
         "10_expression_refinement": ("09_temporal_fitting", "06_original_branch", "07_enhancement"),
         "11_neutral_rig": ("08_canonical_shape", "09_temporal_fitting", "10_expression_refinement", "05_quality_selection", "06_original_branch"),
         "12_emotion_presets": ("11_neutral_rig",),
-        "13_rendering": ("11_neutral_rig", "12_emotion_presets"),
+        "13_rendering": ("11_neutral_rig", "12_emotion_presets", "09_temporal_fitting"),
         "14_compositing": ("13_rendering", "04_context_crops"),
         "15_domain_degradation": ("14_compositing",),
         "16_quality_gate": ("15_domain_degradation",),

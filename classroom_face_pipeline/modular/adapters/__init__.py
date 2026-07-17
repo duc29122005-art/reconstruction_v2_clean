@@ -49,12 +49,20 @@ from .emotion_preset_adapter import (
     EmotionPresetAdapter,
     EmotionPresetResult,
 )
+from .render_adapter import (
+    ControlledRenderAdapter,
+    DeterministicControlledRenderAdapter,
+    RenderBatchResult,
+    RenderFrame,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
     "DecodedFrameInfo",
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
+    "ControlledRenderAdapter",
+    "DeterministicControlledRenderAdapter",
     "DeterministicExpressionRefinementAdapter",
     "DeterministicNeutralRigAdapter",
     "DeterministicEmotionPresetAdapter",
@@ -77,6 +85,8 @@ __all__ = [
     "NeutralRigResult",
     "OpenCvVideoDecoderAdapter",
     "OriginalLandmarkAdapter",
+    "RenderBatchResult",
+    "RenderFrame",
     "TrackingAdapter",
     "TrackingBatchResult",
     "TemporalEnhancementAdapter",

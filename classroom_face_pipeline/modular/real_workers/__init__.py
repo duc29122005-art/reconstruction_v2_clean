@@ -10,6 +10,7 @@ from .stage09_temporal_fitting import RealStage09TemporalFittingWorker
 from .stage10_expression_refinement import RealStage10ExpressionRefinementWorker
 from .stage11_neutral_rig import RealStage11NeutralRigWorker
 from .stage12_emotion_presets import RealStage12EmotionPresetWorker
+from .stage13_controlled_render import RealStage13ControlledRenderWorker
 
 __all__ = [
     "RealStage01VideoIndexWorker",
@@ -24,4 +25,5 @@ __all__ = [
     "RealStage10ExpressionRefinementWorker",
     "RealStage11NeutralRigWorker",
     "RealStage12EmotionPresetWorker",
+    "RealStage13ControlledRenderWorker",
 ]

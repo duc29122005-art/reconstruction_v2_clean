@@ -198,5 +198,33 @@ def default_ownership_catalog() -> OwnershipCatalog:
                     }
                 ),
             ),
+            StageOwnershipPolicy(
+                stage_id="13_rendering",
+                allowed_roles=frozenset(
+                    {
+                        "clean_render_rgb",
+                        "clean_render_alpha",
+                        "clean_render_depth",
+                        "clean_render_normal",
+                        "projected_landmarks",
+                        "render_visibility",
+                        "self_occlusion_mask",
+                        "render_pose_manifest",
+                        "render_metrics",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "context_composite",
+                        "camera_degraded_sample",
+                        "dataset_sample",
+                        "classifier_label",
+                        "neutral_rig",
+                        "emotion_preset",
+                        "canonical_shape_coefficients",
+                        "canonical_shape_estimate",
+                    }
+                ),
+            ),
         )
     )
