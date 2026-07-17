@@ -1,0 +1,2 @@
+"""Classroom face pipeline package."""
+
