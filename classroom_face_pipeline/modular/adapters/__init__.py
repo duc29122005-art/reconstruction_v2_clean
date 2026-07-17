@@ -32,15 +32,25 @@ from .temporal_fitting_adapter import (
     TemporalFittingModelDescriptor,
     TemporalFittingResult,
 )
+from .expression_refinement_adapter import (
+    DeterministicExpressionRefinementAdapter,
+    ExpressionRefinementAdapter,
+    ExpressionRefinementModelDescriptor,
+    ExpressionRefinementResult,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
     "DecodedFrameInfo",
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
+    "DeterministicExpressionRefinementAdapter",
     "DeterministicOriginalLandmarkAdapter",
     "DeterministicTemporalEnhancementAdapter",
     "DeterministicTemporalFittingAdapter",
+    "ExpressionRefinementAdapter",
+    "ExpressionRefinementModelDescriptor",
+    "ExpressionRefinementResult",
     "FaceDetection",
     "FaceDetectionAdapter",
     "InsightFaceAdapter",

@@ -7,6 +7,7 @@ from .stage06_original_evidence import RealStage06OriginalEvidenceWorker
 from .stage07_enhancement import RealStage07EnhancementWorker
 from .stage08_canonical_shape import RealStage08CanonicalShapeWorker
 from .stage09_temporal_fitting import RealStage09TemporalFittingWorker
+from .stage10_expression_refinement import RealStage10ExpressionRefinementWorker
 
 __all__ = [
     "RealStage01VideoIndexWorker",
@@ -18,4 +19,5 @@ __all__ = [
     "RealStage07EnhancementWorker",
     "RealStage08CanonicalShapeWorker",
     "RealStage09TemporalFittingWorker",
+    "RealStage10ExpressionRefinementWorker",
 ]

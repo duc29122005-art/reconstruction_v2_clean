@@ -116,14 +116,24 @@ def default_ownership_catalog() -> OwnershipCatalog:
                         "effective_refined_expression",
                         "regional_confidence",
                         "rollback_mask",
+                        "rollback_evidence",
+                        "refinement_metrics",
+                        "effective_evidence_source_manifest",
                     }
                 ),
                 forbidden_roles=frozenset(
                     {
+                        "canonical_shape_coefficients",
                         "canonical_shape_estimate",
+                        "refined_shape",
+                        "updated_shape",
+                        "fitted_shape",
                         "neutral_expression",
+                        "neutral_jaw",
                         "neutral_rig",
                         "emotion_preset",
+                        "rendered_face",
+                        "dataset_sample",
                     }
                 ),
             ),
