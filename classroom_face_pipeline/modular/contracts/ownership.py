@@ -169,16 +169,32 @@ def default_ownership_catalog() -> OwnershipCatalog:
                 stage_id="12_emotion_presets",
                 allowed_roles=frozenset(
                     {
-                        "emotion_delta",
-                        "emotion_preset",
-                        "preset_validation",
+                        "neutral_zero_delta_preset",
+                        "happy_expression_delta",
+                        "happy_jaw_delta",
+                        "sad_expression_delta",
+                        "sad_jaw_delta",
+                        "au_composition",
+                        "intensity_ranges",
+                        "per_preset_validation",
+                        "region_restrictions",
+                        "emotion_preset_descriptor",
+                        "emotion_preset_policy",
                     }
                 ),
                 forbidden_roles=frozenset(
                     {
-                        "shape_reconstruction",
-                        "temporal_fitting",
+                        "canonical_shape_coefficients",
+                        "canonical_shape_estimate",
+                        "neutral_expression",
+                        "neutral_jaw_pose",
+                        "neutral_rig",
+                        "temporal_expression_sequence",
                         "expression_refinement",
+                        "rendered_face",
+                        "context_composite",
+                        "dataset_sample",
+                        "classifier_label",
                     }
                 ),
             ),

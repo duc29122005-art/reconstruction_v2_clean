@@ -9,6 +9,7 @@ from .stage08_canonical_shape import RealStage08CanonicalShapeWorker
 from .stage09_temporal_fitting import RealStage09TemporalFittingWorker
 from .stage10_expression_refinement import RealStage10ExpressionRefinementWorker
 from .stage11_neutral_rig import RealStage11NeutralRigWorker
+from .stage12_emotion_presets import RealStage12EmotionPresetWorker
 
 __all__ = [
     "RealStage01VideoIndexWorker",
@@ -22,4 +23,5 @@ __all__ = [
     "RealStage09TemporalFittingWorker",
     "RealStage10ExpressionRefinementWorker",
     "RealStage11NeutralRigWorker",
+    "RealStage12EmotionPresetWorker",
 ]

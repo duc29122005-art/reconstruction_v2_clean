@@ -44,6 +44,11 @@ from .neutral_rig_adapter import (
     NeutralRigModelDescriptor,
     NeutralRigResult,
 )
+from .emotion_preset_adapter import (
+    DeterministicEmotionPresetAdapter,
+    EmotionPresetAdapter,
+    EmotionPresetResult,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -52,12 +57,15 @@ __all__ = [
     "DetectionBatchResult",
     "DeterministicExpressionRefinementAdapter",
     "DeterministicNeutralRigAdapter",
+    "DeterministicEmotionPresetAdapter",
     "DeterministicOriginalLandmarkAdapter",
     "DeterministicTemporalEnhancementAdapter",
     "DeterministicTemporalFittingAdapter",
     "ExpressionRefinementAdapter",
     "ExpressionRefinementModelDescriptor",
     "ExpressionRefinementResult",
+    "EmotionPresetAdapter",
+    "EmotionPresetResult",
     "FaceDetection",
     "FaceDetectionAdapter",
     "InsightFaceAdapter",
