@@ -76,6 +76,39 @@ def default_ownership_catalog() -> OwnershipCatalog:
                 ),
             ),
             StageOwnershipPolicy(
+                stage_id="09_temporal_fitting",
+                allowed_roles=frozenset(
+                    {
+                        "temporal_expression_parameters",
+                        "temporal_jaw_pose",
+                        "temporal_head_pose",
+                        "temporal_camera_parameters",
+                        "temporal_fit_confidence",
+                        "temporal_fit_failure_mask",
+                        "temporal_reprojection_error",
+                        "temporal_fit_validation_overlay",
+                        "temporal_fit_metrics",
+                        "temporal_fit_policy",
+                        "effective_evidence_source_manifest",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "canonical_shape_coefficients",
+                        "canonical_shape_estimate",
+                        "refined_shape",
+                        "updated_shape",
+                        "fitted_shape",
+                        "neutral_expression",
+                        "neutral_jaw",
+                        "neutral_rig",
+                        "emotion_preset",
+                        "rendered_face",
+                        "dataset_sample",
+                    }
+                ),
+            ),
+            StageOwnershipPolicy(
                 stage_id="10_expression_refinement",
                 allowed_roles=frozenset(
                     {

@@ -196,7 +196,7 @@ def fixture_stage_definition(stage_id: str) -> StageDefinition:
         "06_original_branch": ("04_context_crops", "05_quality_selection"),
         "07_enhancement": ("04_context_crops", "06_original_branch"),
         "08_canonical_shape": ("05_quality_selection", "06_original_branch", "07_enhancement"),
-        "09_temporal_fitting": ("08_canonical_shape",),
+        "09_temporal_fitting": ("08_canonical_shape", "06_original_branch", "07_enhancement"),
         "10_expression_refinement": ("09_temporal_fitting",),
         "11_neutral_rig": ("08_canonical_shape", "10_expression_refinement"),
         "12_emotion_presets": ("11_neutral_rig",),
@@ -214,10 +214,13 @@ def fixture_stage_definition(stage_id: str) -> StageDefinition:
         dependencies.append(
             DependencySpec(
                 stage_id=dep,
-                required=not (stage_id == "08_canonical_shape" and dep == "07_enhancement"),
+                required=not (
+                    (stage_id == "08_canonical_shape" and dep == "07_enhancement")
+                    or (stage_id == "09_temporal_fitting" and dep == "07_enhancement")
+                ),
                 supported_schema=STAGE_PACKAGE_BY_ID[dep],
                 missing_policy="continue_without_dependency"
-                if stage_id == "08_canonical_shape" and dep == "07_enhancement"
+                if dep == "07_enhancement" and stage_id in {"08_canonical_shape", "09_temporal_fitting"}
                 else "skip_identity",
             )
         )

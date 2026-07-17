@@ -26,6 +26,12 @@ from .enhancement_adapter import (
     TemporalEnhancementBatchResult,
     validate_enhancement_batch,
 )
+from .temporal_fitting_adapter import (
+    DeterministicTemporalFittingAdapter,
+    TemporalFittingAdapter,
+    TemporalFittingModelDescriptor,
+    TemporalFittingResult,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -34,6 +40,7 @@ __all__ = [
     "DetectionBatchResult",
     "DeterministicOriginalLandmarkAdapter",
     "DeterministicTemporalEnhancementAdapter",
+    "DeterministicTemporalFittingAdapter",
     "FaceDetection",
     "FaceDetectionAdapter",
     "InsightFaceAdapter",
@@ -46,6 +53,9 @@ __all__ = [
     "TrackingBatchResult",
     "TemporalEnhancementAdapter",
     "TemporalEnhancementBatchResult",
+    "TemporalFittingAdapter",
+    "TemporalFittingModelDescriptor",
+    "TemporalFittingResult",
     "VideoDecoderAdapter",
     "VideoStreamMetadata",
     "validate_detection_batch",
