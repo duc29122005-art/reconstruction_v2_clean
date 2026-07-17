@@ -38,6 +38,12 @@ from .expression_refinement_adapter import (
     ExpressionRefinementModelDescriptor,
     ExpressionRefinementResult,
 )
+from .neutral_rig_adapter import (
+    DeterministicNeutralRigAdapter,
+    NeutralRigAdapter,
+    NeutralRigModelDescriptor,
+    NeutralRigResult,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -45,6 +51,7 @@ __all__ = [
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
     "DeterministicExpressionRefinementAdapter",
+    "DeterministicNeutralRigAdapter",
     "DeterministicOriginalLandmarkAdapter",
     "DeterministicTemporalEnhancementAdapter",
     "DeterministicTemporalFittingAdapter",
@@ -57,6 +64,9 @@ __all__ = [
     "InsightFaceResourceManifest",
     "LandmarkBatchResult",
     "ModelFileRef",
+    "NeutralRigAdapter",
+    "NeutralRigModelDescriptor",
+    "NeutralRigResult",
     "OpenCvVideoDecoderAdapter",
     "OriginalLandmarkAdapter",
     "TrackingAdapter",

@@ -27,6 +27,7 @@ from classroom_face_pipeline.modular.real_workers import (
     RealStage08CanonicalShapeWorker,
     RealStage09TemporalFittingWorker,
     RealStage10ExpressionRefinementWorker,
+    RealStage11NeutralRigWorker,
 )
 
 
@@ -321,6 +322,44 @@ def service_with_stage01_to_stage10(
     workers.register("08_canonical_shape", shape_worker or RealStage08CanonicalShapeWorker())
     workers.register("09_temporal_fitting", fitting_worker or RealStage09TemporalFittingWorker())
     workers.register("10_expression_refinement", refinement_worker or RealStage10ExpressionRefinementWorker())
+    return ControlPlaneApplicationService(
+        registry_path=tmp_path / "registry.sqlite3",
+        package_store=tmp_path / "packages",
+        execution_profile=profile,
+        worker_registry=workers,
+    )
+
+
+def service_with_stage01_to_stage11(
+    tmp_path,
+    detection_adapter,
+    decoder=None,
+    profile=ExecutionProfile.DEVELOPMENT,
+    tracking_worker=None,
+    crop_worker=None,
+    selection_worker=None,
+    evidence_worker=None,
+    enhancement_worker=None,
+    shape_worker=None,
+    fitting_worker=None,
+    refinement_worker=None,
+    neutral_worker=None,
+):
+    workers = WorkerRegistry()
+    workers.register("01_video_index", RealStage01VideoIndexWorker(decoder=decoder))
+    workers.register(
+        "02_detection",
+        RealStage02DetectionWorker(detection_adapter=detection_adapter, decoder=decoder),
+    )
+    workers.register("03_tracking", tracking_worker or RealStage03TrackingWorker())
+    workers.register("04_context_crops", crop_worker or RealStage04CropContextWorker(decoder=decoder))
+    workers.register("05_quality_selection", selection_worker or RealStage05QualitySelectionWorker())
+    workers.register("06_original_branch", evidence_worker or RealStage06OriginalEvidenceWorker())
+    workers.register("07_enhancement", enhancement_worker or RealStage07EnhancementWorker())
+    workers.register("08_canonical_shape", shape_worker or RealStage08CanonicalShapeWorker())
+    workers.register("09_temporal_fitting", fitting_worker or RealStage09TemporalFittingWorker())
+    workers.register("10_expression_refinement", refinement_worker or RealStage10ExpressionRefinementWorker())
+    workers.register("11_neutral_rig", neutral_worker or RealStage11NeutralRigWorker())
     return ControlPlaneApplicationService(
         registry_path=tmp_path / "registry.sqlite3",
         package_store=tmp_path / "packages",

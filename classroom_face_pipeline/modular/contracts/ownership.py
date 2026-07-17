@@ -144,16 +144,24 @@ def default_ownership_catalog() -> OwnershipCatalog:
                         "neutral_expression",
                         "neutral_jaw_pose",
                         "neutral_candidate_manifest",
+                        "neutral_validation_metrics",
                         "regional_uncertainty",
                         "neutral_preview_mesh",
+                        "neutral_rig_descriptor",
+                        "fallback_provenance",
+                        "restriction_manifest",
                     }
                 ),
                 forbidden_roles=frozenset(
                     {
                         "canonical_shape_coefficients",
+                        "canonical_shape_estimate",
                         "shape_estimate",
                         "temporal_fitting_sequence",
                         "emotion_delta",
+                        "emotion_preset",
+                        "rendered_face",
+                        "dataset_sample",
                     }
                 ),
             ),
