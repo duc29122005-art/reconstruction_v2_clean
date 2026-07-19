@@ -33,6 +33,7 @@ from classroom_face_pipeline.modular.real_workers import (
     RealStage14ContextCompositeWorker,
     RealStage15CameraDegradationWorker,
     RealStage16SampleQualityWorker,
+    RealStage17DatasetAssemblyWorker,
 )
 
 
@@ -570,6 +571,53 @@ def service_with_stage01_to_stage16(
     workers.register("14_compositing", composite_worker or RealStage14ContextCompositeWorker())
     workers.register("15_domain_degradation", degradation_worker or RealStage15CameraDegradationWorker())
     workers.register("16_quality_gate", quality_worker or RealStage16SampleQualityWorker())
+    return ControlPlaneApplicationService(
+        registry_path=tmp_path / "registry.sqlite3",
+        package_store=tmp_path / "packages",
+        execution_profile=profile,
+        worker_registry=workers,
+    )
+
+
+def service_with_stage01_to_stage17(
+    tmp_path,
+    detection_adapter,
+    decoder=None,
+    profile=ExecutionProfile.DEVELOPMENT,
+    tracking_worker=None,
+    crop_worker=None,
+    selection_worker=None,
+    evidence_worker=None,
+    enhancement_worker=None,
+    shape_worker=None,
+    fitting_worker=None,
+    refinement_worker=None,
+    neutral_worker=None,
+    emotion_worker=None,
+    render_worker=None,
+    composite_worker=None,
+    degradation_worker=None,
+    quality_worker=None,
+    dataset_worker=None,
+):
+    workers = WorkerRegistry()
+    workers.register("01_video_index", RealStage01VideoIndexWorker(decoder=decoder))
+    workers.register("02_detection", RealStage02DetectionWorker(detection_adapter=detection_adapter, decoder=decoder))
+    workers.register("03_tracking", tracking_worker or RealStage03TrackingWorker())
+    workers.register("04_context_crops", crop_worker or RealStage04CropContextWorker(decoder=decoder))
+    workers.register("05_quality_selection", selection_worker or RealStage05QualitySelectionWorker())
+    workers.register("06_original_branch", evidence_worker or RealStage06OriginalEvidenceWorker())
+    workers.register("07_enhancement", enhancement_worker or RealStage07EnhancementWorker())
+    workers.register("08_canonical_shape", shape_worker or RealStage08CanonicalShapeWorker())
+    workers.register("09_temporal_fitting", fitting_worker or RealStage09TemporalFittingWorker())
+    workers.register("10_expression_refinement", refinement_worker or RealStage10ExpressionRefinementWorker())
+    workers.register("11_neutral_rig", neutral_worker or RealStage11NeutralRigWorker())
+    workers.register("12_emotion_presets", emotion_worker or RealStage12EmotionPresetWorker())
+    workers.register("13_rendering", render_worker or RealStage13ControlledRenderWorker())
+    workers.register("14_compositing", composite_worker or RealStage14ContextCompositeWorker())
+    workers.register("15_domain_degradation", degradation_worker or RealStage15CameraDegradationWorker())
+    workers.register("16_quality_gate", quality_worker or RealStage16SampleQualityWorker())
+    workers.register("17_dataset", dataset_worker or RealStage17DatasetAssemblyWorker())
     return ControlPlaneApplicationService(
         registry_path=tmp_path / "registry.sqlite3",
         package_store=tmp_path / "packages",

@@ -72,6 +72,11 @@ from .sample_quality_adapter import (
     SampleQualityDecision,
     SampleQualityResult,
 )
+from .dataset_assembly_adapter import (
+    DatasetAssemblyAdapter,
+    DatasetAssemblyResult,
+    DeterministicDatasetAssemblyAdapter,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -84,6 +89,9 @@ __all__ = [
     "DegradationAdapter",
     "DegradationBatchResult",
     "DegradationVariant",
+    "DatasetAssemblyAdapter",
+    "DatasetAssemblyResult",
+    "DeterministicDatasetAssemblyAdapter",
     "DeterministicContextCompositeAdapter",
     "DeterministicControlledRenderAdapter",
     "DeterministicDegradationAdapter",

@@ -310,5 +310,31 @@ def default_ownership_catalog() -> OwnershipCatalog:
                     }
                 ),
             ),
+            StageOwnershipPolicy(
+                stage_id="17_dataset",
+                allowed_roles=frozenset(
+                    {
+                        "dataset_row_manifest",
+                        "dataset_split_manifest",
+                        "dataset_lineage_manifest",
+                        "dataset_summary_metrics",
+                        "quarantine_manifest",
+                        "map_snapshot_manifest",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "camera_degraded_rgb",
+                        "context_composite_rgb",
+                        "clean_render_rgb",
+                        "sample_quality_decision",
+                        "classifier_model",
+                        "evaluation_report",
+                        "canonical_shape",
+                        "neutral_rig",
+                        "emotion_preset",
+                    }
+                ),
+            ),
         )
     )
