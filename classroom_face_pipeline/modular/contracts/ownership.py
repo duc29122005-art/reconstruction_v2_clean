@@ -279,5 +279,36 @@ def default_ownership_catalog() -> OwnershipCatalog:
                     }
                 ),
             ),
+            StageOwnershipPolicy(
+                stage_id="16_quality_gate",
+                allowed_roles=frozenset(
+                    {
+                        "sample_quality_decision",
+                        "sample_quality_evidence",
+                        "render_quality_evidence",
+                        "pose_quality_evidence",
+                        "emotion_quality_evidence",
+                        "composite_quality_evidence",
+                        "domain_quality_evidence",
+                        "lineage_quality_evidence",
+                        "teacher_model_evidence",
+                        "quality_decision_policy",
+                        "quality_decision_metrics",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "camera_degraded_rgb",
+                        "context_composite_rgb",
+                        "clean_render_rgb",
+                        "dataset_sample",
+                        "dataset_split",
+                        "classifier_label",
+                        "canonical_shape",
+                        "neutral_rig",
+                        "emotion_preset",
+                    }
+                ),
+            ),
         )
     )

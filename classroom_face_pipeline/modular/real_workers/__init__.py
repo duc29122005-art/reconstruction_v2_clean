@@ -13,6 +13,7 @@ from .stage12_emotion_presets import RealStage12EmotionPresetWorker
 from .stage13_controlled_render import RealStage13ControlledRenderWorker
 from .stage14_context_composite import RealStage14ContextCompositeWorker
 from .stage15_camera_degradation import RealStage15CameraDegradationWorker
+from .stage16_sample_quality import RealStage16SampleQualityWorker
 
 __all__ = [
     "RealStage01VideoIndexWorker",
@@ -30,4 +31,5 @@ __all__ = [
     "RealStage13ControlledRenderWorker",
     "RealStage14ContextCompositeWorker",
     "RealStage15CameraDegradationWorker",
+    "RealStage16SampleQualityWorker",
 ]

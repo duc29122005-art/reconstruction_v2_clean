@@ -66,6 +66,12 @@ from .degradation_adapter import (
     DegradationVariant,
     DeterministicDegradationAdapter,
 )
+from .sample_quality_adapter import (
+    DeterministicSampleQualityAdapter,
+    SampleQualityAdapter,
+    SampleQualityDecision,
+    SampleQualityResult,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -85,6 +91,7 @@ __all__ = [
     "DeterministicNeutralRigAdapter",
     "DeterministicEmotionPresetAdapter",
     "DeterministicOriginalLandmarkAdapter",
+    "DeterministicSampleQualityAdapter",
     "DeterministicTemporalEnhancementAdapter",
     "DeterministicTemporalFittingAdapter",
     "ExpressionRefinementAdapter",
@@ -105,6 +112,9 @@ __all__ = [
     "OriginalLandmarkAdapter",
     "RenderBatchResult",
     "RenderFrame",
+    "SampleQualityAdapter",
+    "SampleQualityDecision",
+    "SampleQualityResult",
     "TrackingAdapter",
     "TrackingBatchResult",
     "TemporalEnhancementAdapter",
