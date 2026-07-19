@@ -55,6 +55,11 @@ from .render_adapter import (
     RenderBatchResult,
     RenderFrame,
 )
+from .context_composite_adapter import (
+    ContextCompositeAdapter,
+    ContextCompositeResult,
+    DeterministicContextCompositeAdapter,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -62,6 +67,9 @@ __all__ = [
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
     "ControlledRenderAdapter",
+    "ContextCompositeAdapter",
+    "ContextCompositeResult",
+    "DeterministicContextCompositeAdapter",
     "DeterministicControlledRenderAdapter",
     "DeterministicExpressionRefinementAdapter",
     "DeterministicNeutralRigAdapter",

@@ -211,9 +211,9 @@ STAGE_SPECS: List[StageSpec] = [
     StageSpec(
         stage="14_compositing",
         title="Face-to-Context Compositing",
-        dependencies=("13_rendering", "04_context_crops"),
-        inputs=("13_rendering.outputs/clean_face_renders/", "04_context_crops.outputs/person_0001/context_crops/"),
-        outputs=("context_composites/", "composite_masks/", "before_after_grids/", "compositing_report.json"),
+        dependencies=("13_rendering", "04_context_crops", "05_quality_selection", "09_temporal_fitting"),
+        inputs=("13_rendering.outputs/renders/exact/", "04_context_crops.outputs/crops/", "05_quality_selection.outputs/selections/context_selection.jsonl", "09_temporal_fitting.outputs/manifests/adapter_provenance.json"),
+        outputs=("composites/", "masks/composite_alpha/", "masks/blend_mask/", "manifests/nearest_pose_candidate_manifest.jsonl", "metrics/stage_composite_summary.json"),
         models=("landmark_alignment", "color_matching", "mask_feathering"),
         manual_gate="Check seams, skin color, and preservation of hair, ears, neck, shoulders, and background.",
     ),
