@@ -60,6 +60,12 @@ from .context_composite_adapter import (
     ContextCompositeResult,
     DeterministicContextCompositeAdapter,
 )
+from .degradation_adapter import (
+    DegradationAdapter,
+    DegradationBatchResult,
+    DegradationVariant,
+    DeterministicDegradationAdapter,
+)
 
 __all__ = [
     "BaselineTrackingAdapter",
@@ -69,8 +75,12 @@ __all__ = [
     "ControlledRenderAdapter",
     "ContextCompositeAdapter",
     "ContextCompositeResult",
+    "DegradationAdapter",
+    "DegradationBatchResult",
+    "DegradationVariant",
     "DeterministicContextCompositeAdapter",
     "DeterministicControlledRenderAdapter",
+    "DeterministicDegradationAdapter",
     "DeterministicExpressionRefinementAdapter",
     "DeterministicNeutralRigAdapter",
     "DeterministicEmotionPresetAdapter",

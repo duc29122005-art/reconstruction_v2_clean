@@ -254,5 +254,30 @@ def default_ownership_catalog() -> OwnershipCatalog:
                     }
                 ),
             ),
+            StageOwnershipPolicy(
+                stage_id="15_domain_degradation",
+                allowed_roles=frozenset(
+                    {
+                        "camera_degraded_rgb",
+                        "degradation_variant_manifest",
+                        "camera_profile_manifest",
+                        "degradation_operation_graph",
+                        "degradation_parameters",
+                        "degradation_metrics",
+                    }
+                ),
+                forbidden_roles=frozenset(
+                    {
+                        "context_composite_rgb",
+                        "clean_render_rgb",
+                        "dataset_sample",
+                        "sample_quality_decision",
+                        "classifier_label",
+                        "canonical_shape",
+                        "neutral_rig",
+                        "emotion_preset",
+                    }
+                ),
+            ),
         )
     )
