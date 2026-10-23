@@ -1,5 +1,0 @@
-﻿Import only face_mesh.obj in this folder.
-Keep face_mesh.mtl and face_mesh_texture.png next to it.
-Do not import face_mesh.ply, face_mesh.glb, or face_pointcloud_template_space.ply together with this OBJ.
-Those files are alternative/diagnostic exports and will overlap the final face in Blender.
-Use Material Preview or Rendered viewport to see the texture.
