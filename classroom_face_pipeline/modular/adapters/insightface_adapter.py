@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Protocol, Sequence
 
 from classroom_face_pipeline.modular.adapters.model_resources import InsightFaceResourceManifest
+from classroom_face_pipeline.modular.policies import DetectionQualityPolicy
 from classroom_face_pipeline.modular.runtime import DeviceContext
 
 
@@ -108,12 +111,26 @@ class InsightFaceAdapter:
     adapter_version = "1.0.0"
     fixture_only = False
 
-    def __init__(self, resource_manifest: InsightFaceResourceManifest) -> None:
+    def __init__(
+        self,
+        resource_manifest: InsightFaceResourceManifest,
+        *,
+        app: object | None = None,
+        providers: Sequence[str] | None = None,
+        det_size: tuple[int, int] | None = None,
+        policy: DetectionQualityPolicy | None = None,
+        allowed_modules: Sequence[str] | None = None,
+    ) -> None:
         self.resource_manifest = resource_manifest
-        try:
-            import insightface  # noqa: F401
-        except Exception as exc:
-            raise RuntimeError("MODEL_ADAPTER_NOT_INSTALLED") from exc
+        self._app = app
+        self._providers = tuple(providers) if providers is not None else None
+        self._det_size = det_size or resource_manifest.detector_input_size
+        self._policy = policy or DetectionQualityPolicy()
+        self._allowed_modules = (
+            tuple(allowed_modules)
+            if allowed_modules is not None
+            else ("detection", "recognition")
+        )
 
     def detect_batch(
         self,
@@ -121,5 +138,146 @@ class InsightFaceAdapter:
         *,
         device_context: DeviceContext,
     ) -> DetectionBatchResult:
-        raise NotImplementedError("GPU acceptance implementation is configured outside default tests")
+        app = self._ensure_app(device_context)
+        detections_by_frame: list[tuple[FaceDetection, ...]] = []
+        for frame in frames:
+            raw_faces = app.get(frame)
+            detections_by_frame.append(tuple(self._convert_face(face) for face in raw_faces))
+        return DetectionBatchResult(
+            detections_by_frame=tuple(detections_by_frame),
+            provider=",".join(self._providers_for(device_context)),
+            device=device_context.device,
+            precision=device_context.precision,
+            model_manifest_hash=self.resource_manifest.manifest_hash,
+        )
+
+    def _ensure_app(self, device_context: DeviceContext):
+        if self._app is not None:
+            return self._app
+        try:
+            from insightface.app import FaceAnalysis
+        except Exception as exc:
+            raise RuntimeError("MODEL_ADAPTER_NOT_INSTALLED: insightface") from exc
+        try:
+            if self._allowed_modules == ("detection",):
+                app = _ScrfdOnlyApp(
+                    model_pack=self.resource_manifest.model_pack,
+                    providers=list(self._providers_for(device_context)),
+                    det_size=self._det_size,
+                    ctx_id=self._ctx_id(device_context),
+                )
+            else:
+                app = FaceAnalysis(
+                    name=self.resource_manifest.model_pack,
+                    providers=list(self._providers_for(device_context)),
+                    allowed_modules=list(self._allowed_modules),
+                )
+            app.prepare(ctx_id=self._ctx_id(device_context), det_size=self._det_size)
+        except Exception as exc:
+            raise RuntimeError("MODEL_CHECKPOINT_LOAD_FAILED: insightface") from exc
+        self._app = app
+        return app
+
+    def _providers_for(self, device_context: DeviceContext) -> tuple[str, ...]:
+        if self._providers is not None:
+            return self._providers
+        if device_context.device.lower().startswith("cuda"):
+            return ("CUDAExecutionProvider", "CPUExecutionProvider")
+        return ("CPUExecutionProvider",)
+
+    def _ctx_id(self, device_context: DeviceContext) -> int:
+        return 0 if device_context.device.lower().startswith("cuda") else -1
+
+    def _convert_face(self, face: object) -> FaceDetection:
+        bbox = tuple(float(value) for value in getattr(face, "bbox"))
+        x1, y1, x2, y2 = bbox
+        width = float(x2 - x1)
+        height = float(y2 - y1)
+        score = float(getattr(face, "det_score", getattr(face, "detection_score", 0.0)))
+        landmarks = _landmarks_5(face, bbox)
+        embedding_values = getattr(face, "normed_embedding", None)
+        if embedding_values is None:
+            embedding_values = getattr(face, "embedding", None)
+        embedding = _normalized_embedding(embedding_values)
+        embedding_valid = self._policy.embedding_valid(width=width, height=height, score=score) and embedding is not None
+        embedding_reason = self._policy.embedding_reason(width=width, height=height, score=score)
+        if embedding_reason is None and embedding is None:
+            embedding_reason = "MODEL_EMBEDDING_UNAVAILABLE"
+        return FaceDetection(
+            bbox_xyxy=bbox,
+            landmarks_5_xy=landmarks,
+            detection_score=score,
+            embedding=embedding,
+            embedding_valid=embedding_valid,
+            embedding_quality_reason=embedding_reason,
+            face_width_pixels=width,
+            face_height_pixels=height,
+            detection_valid=self._policy.detection_valid(width=width, height=height, score=score),
+            landmarks_valid=True,
+        )
+
+
+def _normalized_embedding(values: object | None) -> tuple[float, ...] | None:
+    if values is None:
+        return None
+    embedding = tuple(float(value) for value in values)
+    if not embedding or any(not math.isfinite(value) for value in embedding):
+        return None
+    norm = math.sqrt(sum(value * value for value in embedding))
+    if norm <= 1e-12:
+        return None
+    return tuple(value / norm for value in embedding)
+
+
+def _landmarks_5(face: object, bbox: tuple[float, float, float, float]) -> tuple[tuple[float, float], ...]:
+    values = getattr(face, "kps", None)
+    if values is not None and len(values) == 5:
+        return tuple((float(point[0]), float(point[1])) for point in values)
+    x1, y1, x2, y2 = bbox
+    width = x2 - x1
+    height = y2 - y1
+    return (
+        (x1 + 0.32 * width, y1 + 0.38 * height),
+        (x1 + 0.68 * width, y1 + 0.38 * height),
+        (x1 + 0.50 * width, y1 + 0.55 * height),
+        (x1 + 0.38 * width, y1 + 0.75 * height),
+        (x1 + 0.62 * width, y1 + 0.75 * height),
+    )
+
+
+class _ScrfdOnlyApp:
+    def __init__(self, *, model_pack: str, providers: list[str], det_size: tuple[int, int], ctx_id: int) -> None:
+        self.model_pack = model_pack
+        self.providers = providers
+        self.det_size = det_size
+        self.ctx_id = ctx_id
+        self.model = None
+
+    def prepare(self, *, ctx_id: int, det_size: tuple[int, int]) -> None:
+        from insightface.model_zoo import model_zoo
+
+        model_path = Path.home() / ".insightface" / "models" / self.model_pack / "det_10g.onnx"
+        if not model_path.is_file():
+            raise FileNotFoundError(model_path)
+        model = model_zoo.get_model(str(model_path), providers=self.providers)
+        model.prepare(ctx_id=ctx_id, input_size=det_size)
+        self.model = model
+
+    def get(self, image):
+        if self.model is None:
+            raise RuntimeError("SCRFD detector not prepared")
+        bboxes, kpss = self.model.detect(image, max_num=0, metric="default")
+        faces = []
+        for index, bbox in enumerate(bboxes):
+            kps = None if kpss is None else kpss[index]
+            faces.append(
+                SimpleNamespace(
+                    bbox=bbox[:4],
+                    det_score=float(bbox[4]) if len(bbox) > 4 else 0.0,
+                    kps=kps,
+                    normed_embedding=None,
+                    embedding=None,
+                )
+            )
+        return faces
 

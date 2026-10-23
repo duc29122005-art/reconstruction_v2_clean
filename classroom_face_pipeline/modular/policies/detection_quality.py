@@ -7,7 +7,7 @@ from dataclasses import dataclass
 class DetectionQualityPolicy:
     policy_name: str = "tiny_face_detection_quality"
     policy_version: str = "1.0.0"
-    minimum_detection_size: int = 20
+    minimum_detection_size: int = 60
     minimum_embedding_size: int = 80
     minimum_detection_score: float = 0.3
     minimum_embedding_score: float = 0.5

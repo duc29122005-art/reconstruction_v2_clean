@@ -38,6 +38,10 @@ class Tracklet:
     observations: tuple[TrackObservation, ...]
     start_frame: int
     end_frame: int
+    median_center_x: float
+    median_center_y: float
+    median_width: float
+    median_height: float
     status: str
     aggregate_embedding: tuple[float, ...] | None
     aggregate_embedding_valid: bool
@@ -118,7 +122,8 @@ def associate_detections(
 
     for frame_index in sorted({item.frame_index for item in ordered}):
         frame_detections = [item for item in ordered if item.frame_index == frame_index]
-        _terminate_expired(active, completed, frame_index, policy)
+        current_timestamp = min(item.timestamp_seconds for item in frame_detections)
+        _terminate_expired(active, completed, frame_index, current_timestamp, policy)
         matched_tracks: set[str] = set()
         matched_detections: set[str] = set()
         candidates = []
@@ -303,25 +308,46 @@ def _terminate_expired(
     active: list[_ActiveTrack],
     completed: list[_ActiveTrack],
     current_frame: int,
+    current_timestamp_seconds: float,
     policy: TrackingPolicy,
 ) -> None:
     expired = [
         track
         for track in active
-        if current_frame - track.last_detection.frame_index > policy.max_frame_gap + 1
+        if _track_expired(track, current_frame, current_timestamp_seconds, policy)
     ]
     for track in expired:
         active.remove(track)
         completed.append(track)
 
 
+def _track_expired(
+    track: _ActiveTrack,
+    current_frame: int,
+    current_timestamp_seconds: float,
+    policy: TrackingPolicy,
+) -> bool:
+    time_gap = current_timestamp_seconds - track.last_detection.timestamp_seconds
+    if time_gap >= 0.0 and time_gap <= policy.max_time_gap_seconds:
+        return False
+    return current_frame - track.last_detection.frame_index > policy.max_frame_gap + 1
+
+
 def _freeze_track(track: _ActiveTrack, policy: TrackingPolicy) -> Tracklet:
     status = "confirmed" if len(track.observations) >= policy.minimum_track_length else "insufficient_support"
+    centers_x = [float((item.bbox_xyxy[0] + item.bbox_xyxy[2]) / 2.0) for item in track.detections]
+    centers_y = [float((item.bbox_xyxy[1] + item.bbox_xyxy[3]) / 2.0) for item in track.detections]
+    widths = [float(item.bbox_xyxy[2] - item.bbox_xyxy[0]) for item in track.detections]
+    heights = [float(item.bbox_xyxy[3] - item.bbox_xyxy[1]) for item in track.detections]
     return Tracklet(
         tracklet_id=track.tracklet_id,
         observations=tuple(sorted(track.observations, key=lambda item: (item.frame_index, item.detection_id))),
         start_frame=min(item.frame_index for item in track.observations),
         end_frame=max(item.frame_index for item in track.observations),
+        median_center_x=float(_median(centers_x)),
+        median_center_y=float(_median(centers_y)),
+        median_width=float(_median(widths)),
+        median_height=float(_median(heights)),
         status=status,
         aggregate_embedding=None,
         aggregate_embedding_valid=False,
@@ -329,6 +355,16 @@ def _freeze_track(track: _ActiveTrack, policy: TrackingPolicy) -> Tracklet:
         split_evidence=tuple(track.split_evidence),
         merge_candidates=(),
     )
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
 def with_aggregate_embedding(

@@ -41,7 +41,13 @@ def group_tracklets(
             if left.aggregate_embedding_valid and right.aggregate_embedding_valid:
                 distance = cosine_distance(left.aggregate_embedding, right.aggregate_embedding)
             temporal_gap = max(0, max(left.start_frame, right.start_frame) - min(left.end_frame, right.end_frame))
-            if distance is not None and distance <= policy.identity_grouping_threshold:
+            spatial_distance, scale_distance = _tracklet_spatial_distance(left, right)
+            if (
+                distance is not None
+                and distance <= policy.identity_grouping_threshold
+                and spatial_distance <= policy.spatial_identity_merge_center_ratio
+                and scale_distance <= policy.spatial_identity_merge_scale_ratio
+            ):
                 merge_edges[left.tracklet_id].add(right.tracklet_id)
                 merge_edges[right.tracklet_id].add(left.tracklet_id)
                 evidence_rows.append(
@@ -50,6 +56,26 @@ def group_tracklets(
                         "right_tracklet_id": right.tracklet_id,
                         "decision": "merge_candidate",
                         "embedding_distance": round(distance, 6),
+                        "spatial_center_distance": round(spatial_distance, 6),
+                        "scale_distance": round(scale_distance, 6),
+                        "temporal_gap": temporal_gap,
+                    }
+                )
+            elif (
+                distance is None
+                and spatial_distance <= policy.spatial_identity_merge_center_ratio
+                and scale_distance <= policy.spatial_identity_merge_scale_ratio
+            ):
+                merge_edges[left.tracklet_id].add(right.tracklet_id)
+                merge_edges[right.tracklet_id].add(left.tracklet_id)
+                evidence_rows.append(
+                    {
+                        "left_tracklet_id": left.tracklet_id,
+                        "right_tracklet_id": right.tracklet_id,
+                        "decision": "spatial_merge_candidate",
+                        "embedding_distance": None,
+                        "spatial_center_distance": round(spatial_distance, 6),
+                        "scale_distance": round(scale_distance, 6),
                         "temporal_gap": temporal_gap,
                     }
                 )
@@ -60,6 +86,8 @@ def group_tracklets(
                         "right_tracklet_id": right.tracklet_id,
                         "decision": "insufficient_evidence",
                         "embedding_distance": round(distance, 6) if distance is not None else None,
+                        "spatial_center_distance": round(spatial_distance, 6),
+                        "scale_distance": round(scale_distance, 6),
                         "temporal_gap": temporal_gap,
                     }
                 )
@@ -90,7 +118,11 @@ def group_tracklets(
                 member_tracklet_ids=member_tracklets,
                 grouping_confidence=confidence,
                 grouping_evidence=tuple(
-                    row["decision"] for row in evidence_rows if row.get("decision") == "merge_candidate"
+                    row["decision"]
+                    for row in evidence_rows
+                    if row.get("decision") in {"merge_candidate", "spatial_merge_candidate"}
+                    and row.get("left_tracklet_id") in members
+                    and row.get("right_tracklet_id") in members
                 ),
                 ambiguity_status=status,
             )
@@ -102,16 +134,38 @@ def _overlap(left: Tracklet, right: Tracklet) -> bool:
     return not (left.end_frame < right.start_frame or right.end_frame < left.start_frame)
 
 
+def _tracklet_spatial_distance(left: Tracklet, right: Tracklet) -> tuple[float, float]:
+    left_center, left_size = _tracklet_spatial_summary(left)
+    right_center, right_size = _tracklet_spatial_summary(right)
+    scale = max(1.0, (left_size[0] + left_size[1] + right_size[0] + right_size[1]) / 4.0)
+    center_distance = (
+        ((left_center[0] - right_center[0]) ** 2 + (left_center[1] - right_center[1]) ** 2) ** 0.5
+    ) / scale
+    scale_distance = max(
+        abs(left_size[0] - right_size[0]) / max(1.0, left_size[0]),
+        abs(left_size[1] - right_size[1]) / max(1.0, left_size[1]),
+    )
+    return center_distance, scale_distance
+
+
+def _tracklet_spatial_summary(tracklet: Tracklet) -> tuple[tuple[float, float], tuple[float, float]]:
+    return (
+        (float(tracklet.median_center_x), float(tracklet.median_center_y)),
+        (float(tracklet.median_width), float(tracklet.median_height)),
+    )
+
+
 def _connected_components(edges: dict[str, set[str]]) -> list[set[str]]:
     remaining = set(edges)
     groups: list[set[str]] = []
     while remaining:
-        root = remaining.pop()
+        root = min(remaining)
+        remaining.remove(root)
         group = {root}
         stack = [root]
         while stack:
             current = stack.pop()
-            for neighbor in edges[current]:
+            for neighbor in sorted(edges[current]):
                 if neighbor not in group:
                     group.add(neighbor)
                     stack.append(neighbor)

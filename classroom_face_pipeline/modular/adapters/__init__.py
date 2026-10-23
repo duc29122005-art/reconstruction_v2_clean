@@ -27,6 +27,7 @@ from .enhancement_adapter import (
     validate_enhancement_batch,
 )
 from .temporal_fitting_adapter import (
+    DecaTemporalFittingAdapter,
     DeterministicTemporalFittingAdapter,
     TemporalFittingAdapter,
     TemporalFittingModelDescriptor,
@@ -37,6 +38,7 @@ from .expression_refinement_adapter import (
     ExpressionRefinementAdapter,
     ExpressionRefinementModelDescriptor,
     ExpressionRefinementResult,
+    TemporalSmoothingExpressionRefinementAdapter,
 )
 from .neutral_rig_adapter import (
     DeterministicNeutralRigAdapter,
@@ -77,10 +79,12 @@ from .dataset_assembly_adapter import (
     DatasetAssemblyResult,
     DeterministicDatasetAssemblyAdapter,
 )
+from .canonical_shape_adapter import DecaCanonicalShapeAdapter
 
 __all__ = [
     "BaselineTrackingAdapter",
     "DecodedFrameInfo",
+    "DecaTemporalFittingAdapter",
     "DetectionAdapterOutputError",
     "DetectionBatchResult",
     "ControlledRenderAdapter",
@@ -92,6 +96,7 @@ __all__ = [
     "DatasetAssemblyAdapter",
     "DatasetAssemblyResult",
     "DeterministicDatasetAssemblyAdapter",
+    "DecaCanonicalShapeAdapter",
     "DeterministicContextCompositeAdapter",
     "DeterministicControlledRenderAdapter",
     "DeterministicDegradationAdapter",
@@ -130,6 +135,7 @@ __all__ = [
     "TemporalFittingAdapter",
     "TemporalFittingModelDescriptor",
     "TemporalFittingResult",
+    "TemporalSmoothingExpressionRefinementAdapter",
     "VideoDecoderAdapter",
     "VideoStreamMetadata",
     "validate_detection_batch",

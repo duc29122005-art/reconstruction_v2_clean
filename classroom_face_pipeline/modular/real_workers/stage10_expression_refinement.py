@@ -68,6 +68,7 @@ class RealStage10ExpressionRefinementWorker:
         baseline_hash_before = file_sha256(baseline_path)
         expression = np.load(baseline_path)
         frame_valid = np.load(stage09_root / "confidence" / "frame_valid.npy")
+        stage09_frame_sequence = _stage09_frame_sequence(stage09_root)
         fit_descriptor = json.loads((stage09_root / "manifests" / "adapter_provenance.json").read_text())["model_descriptor"]
         enhanced = _load_enhanced(stage07, roots.get("07_enhancement"), sequence_hash, len(sequence))
         by_identity: dict[str, list[int]] = {}
@@ -79,34 +80,70 @@ class RealStage10ExpressionRefinementWorker:
         rollback_rows: list[dict[str, object]] = []
         source_rows: list[dict[str, object]] = []
         failed_identities: list[str] = []
+        identity_results: dict[str, ExpressionRefinementResult] = {}
+        combined_delta = np.zeros_like(expression)
+        combined_effective = expression.copy()
+        combined_regional = np.zeros((len(sequence), len(REGION_NAMES)), dtype=np.float32)
+        combined_rollback = ~np.asarray(frame_valid, dtype=np.bool_)
         for identity_key in sorted(by_identity):
             indices = by_identity[identity_key]
+            identity_sequence = [
+                {**sequence[index], "global_sequence_index": index, "sequence_index": local_index}
+                for local_index, index in enumerate(indices)
+            ]
+            identity_expression = expression[indices]
+            identity_valid = frame_valid[indices]
             temporal_fit = {
                 "identity_key": identity_key,
-                "expression_coefficients": expression,
-                "frame_valid": frame_valid,
+                "expression_coefficients": identity_expression,
+                "frame_valid": identity_valid,
                 "ordered_frame_manifest_hash": sequence_hash,
                 "baseline_expression_hash": baseline_hash_before,
             }
+            if len(stage09_frame_sequence) == len(sequence):
+                temporal_fit["source_frame_indices"] = [
+                    int(stage09_frame_sequence[index]["source_frame_index"]) for index in indices
+                ]
             try:
                 result = self.refinement_adapter.refine_sequence(
                     temporal_fit=temporal_fit,
-                    original_evidence={"identity_key": identity_key, "sequence_length": len(sequence)},
+                    original_evidence={"identity_key": identity_key, "sequence_length": len(identity_sequence)},
                     enhanced_evidence=_identity_enhanced(enhanced, indices),
                     device_context=context.device_context,
                 )
-                _validate_result(result, self.refinement_adapter.model_descriptor, fit_descriptor, expression, frame_valid, sequence_hash, baseline_hash_before, self.policy)
+                _validate_result(result, self.refinement_adapter.model_descriptor, fit_descriptor, identity_expression, identity_valid, sequence_hash, baseline_hash_before, self.policy)
                 if first_result is None:
                     first_result = result
-                gate, reason = _gate(result, frame_valid, self.policy)
-                identity_rows.append(_identity_summary(identity_key, result, frame_valid, gate, reason))
-                rollback_rows.extend(_rollback_rows(identity_key, sequence, result, frame_valid))
-                source_rows.extend(_source_rows(identity_key, sequence, enhanced))
+                identity_results[identity_key] = result
+                combined_delta[indices] = np.asarray(result.refinement_delta)
+                combined_effective[indices] = np.asarray(result.effective_refined_expression)
+                combined_regional[indices] = np.asarray(result.regional_confidence)
+                combined_rollback[indices] = np.asarray(result.rollback_mask)
+                gate, reason = _gate(result, identity_valid, self.policy)
+                identity_rows.append(_identity_summary(identity_key, result, identity_valid, gate, reason))
+                rollback_rows.extend(_rollback_rows(identity_key, identity_sequence, result, identity_valid))
+                source_rows.extend(_source_rows(identity_key, identity_sequence, {"allowed": np.asarray(enhanced["allowed"])[indices]}))
             except Exception as exc:
                 failed_identities.append(identity_key)
                 identity_rows.append({"identity_key": identity_key, "gate_recommendation": "rejected", "refinement_status": "rejected", "failure_reason": str(exc)})
         if first_result is None:
             raise ValueError("MODEL_EXPRESSION_REFINEMENT_OUTPUT_INVALID")
+        combined_result = ExpressionRefinementResult(
+            refinement_delta=combined_delta,
+            effective_refined_expression=combined_effective,
+            regional_confidence=combined_regional,
+            rollback_mask=combined_rollback,
+            rollback_evidence={"identity_count": len(identity_results)},
+            refinement_metrics={
+                "identity_count": len(identity_results),
+                "failed_identity_count": len(failed_identities),
+                "mean_delta_magnitude": float(np.mean(np.abs(combined_delta))),
+                "rollback_ratio": float(np.mean(combined_rollback)),
+            },
+            model_manifest_hash=first_result.model_manifest_hash,
+            ordered_frame_manifest_hash=sequence_hash,
+            baseline_expression_hash=baseline_hash_before,
+        )
         if file_sha256(baseline_path) != baseline_hash_before:
             raise ValueError("LINEAGE_TEMPORAL_EXPRESSION_HASH_MISMATCH")
         paths = _write_artifacts(
@@ -116,7 +153,8 @@ class RealStage10ExpressionRefinementWorker:
             stage07_ref=stage07,
             sequence_hash=sequence_hash,
             baseline_hash=baseline_hash_before,
-            result=first_result,
+            result=combined_result,
+            identity_results=identity_results,
             descriptor=self.refinement_adapter.model_descriptor,
             policy=self.policy,
             adapter=self.refinement_adapter,
@@ -145,6 +183,17 @@ def _refs(context: WorkerExecutionContext):
     if missing:
         raise ValueError(f"DEPENDENCY_NOT_AVAILABLE: {sorted(missing)}")
     return refs["09_temporal_fitting"], refs["06_original_branch"], refs.get("07_enhancement")
+
+
+def _stage09_frame_sequence(stage09_root: Path) -> list[dict[str, object]]:
+    path = stage09_root / "manifests" / "frame_sequence_manifest.json"
+    if not path.exists():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    frames = payload.get("frames", [])
+    if not isinstance(frames, list):
+        raise ValueError("CONTRACT_EXPRESSION_REFINEMENT_SEQUENCE_MISMATCH")
+    return frames
 
 
 def _load_enhanced(stage07, root: Path | None, sequence_hash: str, sequence_length: int) -> dict[str, object]:
@@ -234,7 +283,7 @@ def _rollback_rows(identity_key: str, sequence, result: ExpressionRefinementResu
     rows = []
     for row in sequence:
         idx = int(row["sequence_index"])
-        rows.append({"identity_key": identity_key, "sequence_index": idx, "rollback": bool(rollback[idx]), "baseline_frame_valid": bool(frame_valid[idx]), "reason_code": None if not rollback[idx] else "baseline_or_refinement_support_weak"})
+        rows.append({"identity_key": identity_key, "sequence_index": int(row.get("global_sequence_index", idx)), "rollback": bool(rollback[idx]), "baseline_frame_valid": bool(frame_valid[idx]), "reason_code": None if not rollback[idx] else "baseline_or_refinement_support_weak"})
     return rows
 
 
@@ -243,7 +292,7 @@ def _source_rows(identity_key: str, sequence, enhanced) -> list[dict[str, object
     rows = []
     for row in sequence:
         idx = int(row["sequence_index"])
-        rows.append({"identity_key": identity_key, "sequence_index": idx, "regions": {region: ("enhanced" if idx < allowed.shape[0] and col < allowed.shape[1] and bool(allowed[idx, col]) else "original") for col, region in enumerate(REGION_NAMES)}})
+        rows.append({"identity_key": identity_key, "sequence_index": int(row.get("global_sequence_index", idx)), "regions": {region: ("enhanced" if idx < allowed.shape[0] and col < allowed.shape[1] and bool(allowed[idx, col]) else "original") for col, region in enumerate(REGION_NAMES)}})
     return rows
 
 
@@ -260,6 +309,27 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
     source_path = _write_jsonl(cap, "manifests/effective_evidence_source.jsonl", kwargs["source_rows"])
     delta_path = cap.write_bytes("parameters/refinement_delta.npy", _npy(np.asarray(result.refinement_delta, dtype=np.float32)))
     effective_path = cap.write_bytes("parameters/effective_refined_expression.npy", _npy(np.asarray(result.effective_refined_expression, dtype=np.float32)))
+    identity_parameter_paths: list[tuple[str, Path]] = []
+    for identity_key, identity_result in sorted(kwargs["identity_results"].items()):
+        identity_root = f"parameters/identities/{identity_key}"
+        identity_parameter_paths.extend(
+            (
+                (
+                    "refinement_delta",
+                    cap.write_bytes(
+                        f"{identity_root}/refinement_delta.npy",
+                        _npy(np.asarray(identity_result.refinement_delta, dtype=np.float32)),
+                    ),
+                ),
+                (
+                    "effective_refined_expression",
+                    cap.write_bytes(
+                        f"{identity_root}/effective_refined_expression.npy",
+                        _npy(np.asarray(identity_result.effective_refined_expression, dtype=np.float32)),
+                    ),
+                ),
+            )
+        )
     regional_path = cap.write_bytes("confidence/regional_confidence.npy", _npy(np.asarray(result.regional_confidence, dtype=np.float32)))
     rollback_path = cap.write_bytes("rollback/rollback_mask.npy", _npy(np.asarray(result.rollback_mask, dtype=np.bool_)))
     rollback_evidence_path = _write_jsonl(cap, "rollback/rollback_evidence.jsonl", kwargs["rollback_rows"])
@@ -282,7 +352,7 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
         ("refinement_metrics", identity_summary_path),
         ("refinement_metrics", stage_summary_path),
         ("expression_refinement_package", package_path),
-    )
+    ) + tuple(identity_parameter_paths)
 
 
 def _descriptor(root: Path, role: str, path: Path) -> ArtifactDescriptor:

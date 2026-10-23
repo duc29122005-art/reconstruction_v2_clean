@@ -54,6 +54,7 @@ class RealStage08CanonicalShapeWorker:
         }
         stage05_root = roots["05_quality_selection"]
         stage06_root = roots["06_original_branch"]
+        stage04_root = _stage04_root_from_stage06(context, stage06, stage06_root)
         selection_hash = json.loads((stage05_root / "manifests" / "reconstruction_selection_manifest.json").read_text())["selection_hash"]
         selection_path = stage05_root / "selections" / "reconstruction_selection.jsonl"
         if file_sha256(selection_path) != selection_hash:
@@ -87,6 +88,7 @@ class RealStage08CanonicalShapeWorker:
                 "identity_key": identity_key,
                 "sequence_indices": indices,
                 "frame_indices": [int(sequence[idx]["frame_index"]) for idx in indices],
+                "face_crop_paths": [str(stage04_root / str(sequence[idx]["face_crop_ref"])) for idx in indices],
                 "sequence_length": len(sequence),
                 "valid": landmarks_valid[indices],
                 "confidence": confidence[indices],
@@ -155,7 +157,12 @@ class RealStage08CanonicalShapeWorker:
                 agreement_rows.append({"identity_key": identity_key, "status": "not_available", "coefficient_l2": None, "conflict": False})
 
         if not effective_results:
-            raise ValueError("MODEL_SHAPE_ESTIMATION_NO_VALID_IDENTITIES")
+            reasons = {
+                str(row.get("identity_key")): str(row.get("failure_reason"))
+                for row in identity_rows
+                if row.get("failure_reason")
+            }
+            raise ValueError(f"MODEL_SHAPE_ESTIMATION_NO_VALID_IDENTITIES: {json.dumps(reasons, sort_keys=True)}")
 
         first_identity = sorted(effective_results)[0]
         first = effective_results[first_identity]
@@ -262,13 +269,7 @@ def _validate_result(result: ShapeEstimationResult, descriptor: ParametricFaceMo
     total = float(weights.sum())
     if total > 0.0 and abs(total - 1.0) > 1e-5:
         raise ValueError("CONTRACT_FRAME_WEIGHT_NOT_NORMALIZED")
-    topology_hash = canonical_hash(
-        {
-            "faces": faces.astype(np.int32).tolist(),
-            "vertex_ordering": "deterministic_shape_vertices_v1",
-            "face_ordering": "deterministic_shape_faces_v1",
-        }
-    )
+    topology_hash = _topology_hash(faces, descriptor)
     if topology_hash != descriptor.topology_hash:
         raise ValueError("CONTRACT_TOPOLOGY_HASH_MISMATCH")
     if descriptor.coordinate_system_ref != policy.coordinate_system_ref:
@@ -318,15 +319,59 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
                 "adapter_name": adapter.adapter_name,
                 "adapter_version": adapter.adapter_version,
                 "model_manifest_hash": descriptor.manifest_hash,
-                "license_resource_manifest": "deterministic_contract_resource_manifest@1.0.0",
+                "license_resource_manifest": getattr(adapter, "license_resource_manifest", "deterministic_contract_resource_manifest@1.0.0"),
+                "checkpoint_hash": getattr(adapter, "checkpoint_hash", None),
+                "real_model_inference": bool(getattr(adapter, "real_model_inference", False)),
                 "fixture_only": False,
             },
             sort_keys=True,
         ),
     )
+    per_identity_paths: list[tuple[str, Path]] = []
+    for identity_key, result in sorted(kwargs["effective_results"].items()):
+        safe_identity = _safe_identity_key(identity_key)
+        identity_root = f"shape/identities/{safe_identity}"
+        per_identity_paths.append(
+            ("canonical_shape_coefficients", cap.write_bytes(f"{identity_root}/shape_coefficients.npy", _npy(np.asarray(result.shape_coefficients, dtype=np.float32))))
+        )
+        per_identity_paths.append(
+            ("canonical_base_mesh", cap.write_bytes(f"{identity_root}/canonical_vertices.npy", _npy(np.asarray(result.base_vertices, dtype=np.float32))))
+        )
+        per_identity_paths.append(
+            ("canonical_base_mesh", cap.write_bytes(f"{identity_root}/topology_faces.npy", _npy(np.asarray(result.faces, dtype=np.int32))))
+        )
+        if result.mesh_obj is not None:
+            per_identity_paths.append(("shape_only_mesh", cap.write_text(f"{identity_root}/canonical_mesh.obj", result.mesh_obj)))
+        if result.preview_png is not None:
+            per_identity_paths.append(("geometry_prior", cap.write_bytes(f"{identity_root}/preview_front.png", result.preview_png)))
+        per_identity_paths.append(
+            (
+                "geometry_uncertainty",
+                cap.write_text(
+                    f"{identity_root}/canonical_shape_report.json",
+                    json.dumps(
+                        {
+                            "identity_key": identity_key,
+                            "shape_coefficients_hash": canonical_hash(np.asarray(result.shape_coefficients, dtype=np.float32).tolist()),
+                            "canonical_vertices_shape": list(np.asarray(result.base_vertices).shape),
+                            "topology_faces_shape": list(np.asarray(result.faces).shape),
+                            "global_shape_uncertainty": float(result.uncertainty.get("global_shape_uncertainty", 0.0)),
+                        },
+                        sort_keys=True,
+                    ),
+                ),
+            )
+        )
+
     coeff_path = cap.write_bytes("shape/shape_coefficients.npy", _npy(np.asarray(first.shape_coefficients, dtype=np.float32)))
     vertices_path = cap.write_bytes("shape/canonical_vertices.npy", _npy(np.asarray(first.base_vertices, dtype=np.float32)))
     faces_path = cap.write_bytes("shape/topology_faces.npy", _npy(np.asarray(first.faces, dtype=np.int32)))
+    mesh_path = None
+    preview_path = None
+    if first.mesh_obj is not None:
+        mesh_path = cap.write_text("shape/canonical_mesh.obj", first.mesh_obj)
+    if first.preview_png is not None:
+        preview_path = cap.write_bytes("shape/preview_front.png", first.preview_png)
     weights_path = cap.write_bytes("shape/frame_aggregation_weights.npy", _npy(weights))
     coeff_unc_path = cap.write_bytes("uncertainty/coefficient_uncertainty.npy", _npy(coefficient_uncertainty))
     regional_unc = cap.write_text("uncertainty/regional_geometry_uncertainty.json", json.dumps(first.uncertainty["regional_geometry_uncertainty"], sort_keys=True))
@@ -352,6 +397,23 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
     )
     sequence_ref = cap.write_text("manifests/sequence_manifest_ref.json", json.dumps({"ordered_frame_manifest_hash": sequence_hash}, sort_keys=True))
     policy_path = cap.write_text("manifests/shape_policy.json", json.dumps(_plain(policy), sort_keys=True))
+    reproducibility_policy = cap.write_text(
+        "manifests/reproducibility_policy.json",
+        json.dumps(
+            {
+                "schema_name": "stage08_reproducibility_policy",
+                "schema_version": "1.0.0",
+                "execution_device": kwargs["context"].device_context.device,
+                "bitwise_determinism_required": False,
+                "topology_comparison": "exact",
+                "shape_coefficients_comparison": {"method": "numpy_allclose", "rtol": 0.0001, "atol": 0.0001},
+                "canonical_vertices_comparison": {"method": "numpy_allclose", "rtol": 0.00001, "atol": 0.000001},
+                "primary_artifacts_quantized": False,
+                "raw_artifact_checksums_preserved": True,
+            },
+            sort_keys=True,
+        ),
+    )
     identity_summary = cap.write_text("metrics/identity_shape_summary.json", json.dumps({"identities": identity_rows}, sort_keys=True))
     stage_summary = cap.write_text(
         "metrics/stage_shape_summary.json",
@@ -385,9 +447,12 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
     return (
         ("shape_model_provenance", model_descriptor),
         ("shape_model_provenance", model_provenance),
+        *per_identity_paths,
         ("canonical_shape_coefficients", coeff_path),
         ("canonical_base_mesh", vertices_path),
         ("canonical_base_mesh", faces_path),
+        *( (("shape_only_mesh", mesh_path),) if mesh_path is not None else () ),
+        *( (("geometry_prior", preview_path),) if preview_path is not None else () ),
         ("frame_aggregation_weights", weights_path),
         ("geometry_uncertainty", coeff_unc_path),
         ("geometry_uncertainty", regional_unc),
@@ -398,9 +463,40 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
         ("shape_model_provenance", lineage),
         ("shape_model_provenance", sequence_ref),
         ("geometry_prior", policy_path),
+        ("geometry_prior", reproducibility_policy),
         ("geometry_uncertainty", identity_summary),
         ("geometry_uncertainty", stage_summary),
         ("canonical_shape_package", package),
+    )
+
+
+def _stage04_root_from_stage06(context: WorkerExecutionContext, stage06, stage06_root: Path) -> Path:
+    lineage_path = stage06_root / "manifests" / "source_lineage.json"
+    lineage = json.loads(lineage_path.read_text(encoding="utf-8"))
+    stage04 = lineage.get("stage04")
+    if not isinstance(stage04, dict):
+        raise ValueError("LINEAGE_STAGE06_STAGE04_REF_MISSING")
+    version = str(stage04.get("version", ""))
+    if not version:
+        raise ValueError("LINEAGE_STAGE06_STAGE04_VERSION_MISSING")
+    return context.package_store / stage06.run_id / "04_context_crops" / version
+
+
+def _topology_hash(faces: np.ndarray, descriptor: ParametricFaceModelDescriptor) -> str:
+    if descriptor.model_name.startswith("deterministic"):
+        return canonical_hash(
+            {
+                "faces": faces.astype(np.int32).tolist(),
+                "vertex_ordering": "deterministic_shape_vertices_v1",
+                "face_ordering": "deterministic_shape_faces_v1",
+            }
+        )
+    return canonical_hash(
+        {
+            "faces": faces.astype(np.int32).tolist(),
+            "vertex_ordering": "flame_vertices_from_deca_v1",
+            "face_ordering": "flame_faces_from_deca_head_template_obj_v1",
+        }
     )
 
 
@@ -481,3 +577,7 @@ def _plain(value: Any) -> Any:
     if isinstance(value, np.generic):
         return value.item()
     return value
+
+
+def _safe_identity_key(identity_key: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in {"_", "-"} else "_" for ch in str(identity_key))

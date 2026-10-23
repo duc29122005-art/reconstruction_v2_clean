@@ -1,10 +1,51 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and local secrets
 .venv/
 venv/
-
-checkpoints/
-output/
-
 .env
+.env.*
+!.env.example
+
+# IDE and OS files
 .vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated pipeline data
+output/
+outputs/
+input/
+checkpoints/
+data/videos/
+data/outputs/
+data/artifacts/
+data/cache/
+data/
+
+# Large model and media files
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# External repositories are installed locally
+external/repos/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp

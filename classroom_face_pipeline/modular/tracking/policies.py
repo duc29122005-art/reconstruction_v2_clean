@@ -20,6 +20,9 @@ class TrackingPolicy:
     appearance_weight: float = 0.20
     maximum_association_cost: float = 0.65
     minimum_track_length: int = 2
+    minimum_identity_detections: int = 1
+    spatial_identity_merge_center_ratio: float = 0.85
+    spatial_identity_merge_scale_ratio: float = 0.45
     merge_threshold: float = 0.15
     split_threshold: float = 0.75
     identity_grouping_threshold: float = 0.35

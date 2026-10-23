@@ -51,6 +51,7 @@ class RealStage04CropContextWorker:
         tracklets = _read_jsonl(roots["03_tracking"] / "tracking" / "tracklets.jsonl")
         identities = _read_jsonl(roots["03_tracking"] / "tracking" / "identity_candidates.jsonl")
         identity_by_tracklet = _identity_by_tracklet(identities)
+        eligible_identity_keys = _eligible_identity_keys(roots["03_tracking"])
         crop_records: list[dict[str, object]] = []
         transform_rows: list[dict[str, object]] = []
         paths: list[tuple[str, Path]] = []
@@ -59,6 +60,8 @@ class RealStage04CropContextWorker:
         for tracklet in tracklets:
             tracklet_id = str(tracklet["tracklet_id"])
             identity_key = identity_by_tracklet.get(tracklet_id, f"identity_for_{tracklet_id}")
+            if identity_key not in eligible_identity_keys:
+                continue
             for detection_id in tracklet["observation_detection_ids"]:
                 if detection_id not in detections_by_id:
                     raise ValueError("CONTRACT_UNKNOWN_DETECTION_REFERENCE")
@@ -69,6 +72,23 @@ class RealStage04CropContextWorker:
                     raise ValueError("LINEAGE_FRAME_REFERENCE_INVALID")
                 if detection["frame_checksum"] != frame_record.get("frame_checksum"):
                     raise ValueError("LINEAGE_FRAME_CHECKSUM_MISMATCH")
+                stage02_crop_ref = detection.get("aligned_face_crop_ref") or detection.get("crop_path")
+                stage02_crop_path = roots["02_detection"] / str(stage02_crop_ref) if stage02_crop_ref else None
+                if stage02_crop_path is not None and stage02_crop_path.is_file():
+                    crop_record, crop_paths, transforms = _crop_from_stage02_face_crop(
+                        context=context,
+                        stage02_crop_path=stage02_crop_path,
+                        detection=detection,
+                        tracklet_id=tracklet_id,
+                        identity_key=identity_key,
+                        stage03_hash=stage03.content_hash,
+                        policy=self.policy,
+                        source_frame_orientation=video_index["stream_metadata"].get("rotation_degrees", 0),
+                    )
+                    crop_records.append(crop_record)
+                    transform_rows.extend(transforms)
+                    paths.extend(crop_paths)
+                    continue
                 frame = decoded_cache.get(frame_index)
                 if frame is None:
                     frame = self.decoder.decode_frame(source_video, frame_index)
@@ -168,6 +188,27 @@ def _required_refs(context: WorkerExecutionContext):
     return refs["01_video_index"], refs["02_detection"], refs["03_tracking"]
 
 
+def _eligible_identity_keys(stage03_root: Path) -> set[str]:
+    jsonl_path = stage03_root / "tracking" / "identity_registry.jsonl"
+    if jsonl_path.exists():
+        rows = _read_jsonl(jsonl_path)
+        return {
+            str(row["identity_key"])
+            for row in rows
+            if bool(row.get("eligible_for_reconstruction", False))
+        }
+    registry_path = stage03_root / "tracking" / "identity_registry.parquet"
+    if not registry_path.exists():
+        return set()
+    import pandas as pd
+
+    registry = pd.read_parquet(registry_path)
+    if "eligible_for_reconstruction" not in registry.columns:
+        return set(str(value) for value in registry.get("identity_key", []) if value)
+    eligible = registry[registry["eligible_for_reconstruction"].astype(bool)]
+    return set(str(value) for value in eligible["identity_key"].tolist())
+
+
 def _crop_detection(
     *,
     context: WorkerExecutionContext,
@@ -253,6 +294,78 @@ def _crop_detection(
         "source_frame_orientation": source_frame_orientation,
         "rotation_applied": "stage02_display_oriented_frame",
         "source_coordinate_system": "video_pixel_v1",
+    }
+    return record, [
+        ("face_crop", face_path),
+        ("context_crop", context_path),
+        ("face_validity_mask", face_mask_path),
+        ("context_validity_mask", context_mask_path),
+    ], transform_rows
+
+
+def _crop_from_stage02_face_crop(
+    *,
+    context: WorkerExecutionContext,
+    stage02_crop_path: Path,
+    detection: dict[str, object],
+    tracklet_id: str,
+    identity_key: str,
+    stage03_hash: str,
+    policy: CropPolicy,
+    source_frame_orientation: int,
+) -> tuple[dict[str, object], list[tuple[str, Path]], list[dict[str, object]]]:
+    source = cv2.imread(str(stage02_crop_path), cv2.IMREAD_COLOR)
+    if source is None:
+        raise ValueError("LINEAGE_STAGE02_CROP_ARTIFACT_UNREADABLE")
+    face_crop = cv2.resize(source, policy.face_output_size, interpolation=cv2.INTER_LINEAR)
+    context_crop = cv2.resize(source, policy.context_output_size, interpolation=cv2.INTER_LINEAR)
+    face_mask = np.full((policy.face_output_size[1], policy.face_output_size[0]), 255, dtype=np.uint8)
+    context_mask = np.full((policy.context_output_size[1], policy.context_output_size[0]), 255, dtype=np.uint8)
+    crop_id = _crop_id(stage03_hash, str(detection["detection_id"]), policy)
+    safe_identity = _safe_key(identity_key)
+    face_path = _write_png(context, f"crops/{safe_identity}/face/{crop_id}.png", face_crop)
+    context_path = _write_png(context, f"crops/{safe_identity}/context/{crop_id}.png", context_crop)
+    face_mask_path = _write_png(context, f"masks/{safe_identity}/face_valid/{crop_id}.png", face_mask)
+    context_mask_path = _write_png(context, f"masks/{safe_identity}/context_valid/{crop_id}.png", context_mask)
+    source_face_width = float(detection.get("face_width", detection.get("face_width_pixels", source.shape[1])))
+    source_face_height = float(detection.get("face_height", detection.get("face_height_pixels", source.shape[0])))
+    crop_valid = min(source_face_width, source_face_height) >= policy.minimum_source_face_size
+    invalid_reason = None if crop_valid else "QUALITY_SOURCE_FACE_TOO_SMALL"
+    identity_matrix = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    transform_rows = [
+        _transform_row(crop_id, "frame_to_face", identity_matrix, identity_matrix, 0.0, "stage02_face_crop_pixel_v1", "face_crop_pixel_v1"),
+        _transform_row(crop_id, "face_to_frame", identity_matrix, identity_matrix, 0.0, "face_crop_pixel_v1", "stage02_face_crop_pixel_v1"),
+        _transform_row(crop_id, "frame_to_context", identity_matrix, identity_matrix, 0.0, "stage02_face_crop_pixel_v1", "context_crop_pixel_v1"),
+        _transform_row(crop_id, "context_to_frame", identity_matrix, identity_matrix, 0.0, "context_crop_pixel_v1", "stage02_face_crop_pixel_v1"),
+        _transform_row(crop_id, "face_to_context", identity_matrix, identity_matrix, 0.0, "face_crop_pixel_v1", "context_crop_pixel_v1"),
+        _transform_row(crop_id, "context_to_face", identity_matrix, identity_matrix, 0.0, "context_crop_pixel_v1", "face_crop_pixel_v1"),
+    ]
+    record = {
+        "crop_id": crop_id,
+        "identity_key": identity_key,
+        "tracklet_id": tracklet_id,
+        "detection_id": detection["detection_id"],
+        "frame_index": detection["frame_index"],
+        "frame_checksum": detection["frame_checksum"],
+        "face_crop_ref": face_path.relative_to(context.workspace_capability.root_path).as_posix(),
+        "context_crop_ref": context_path.relative_to(context.workspace_capability.root_path).as_posix(),
+        "face_mask_ref": face_mask_path.relative_to(context.workspace_capability.root_path).as_posix(),
+        "context_mask_ref": context_mask_path.relative_to(context.workspace_capability.root_path).as_posix(),
+        "face_transform_ref": "transforms/crop_transforms.jsonl#frame_to_face",
+        "context_transform_ref": "transforms/crop_transforms.jsonl#frame_to_context",
+        "source_face_width": source_face_width,
+        "source_face_height": source_face_height,
+        "landmarks_5_xy": detection.get("landmarks_5_xy", []),
+        "output_face_size": list(policy.face_output_size),
+        "output_context_size": list(policy.context_output_size),
+        "effective_face_upscale_factor": max(policy.face_output_size) / max(1.0, max(source_face_width, source_face_height)),
+        "interpolation": policy.interpolation,
+        "out_of_frame_ratio": 0.0,
+        "crop_valid": crop_valid,
+        "invalid_reason": invalid_reason,
+        "source_frame_orientation": source_frame_orientation,
+        "rotation_applied": "stage02_aligned_face_crop",
+        "source_coordinate_system": "stage02_face_crop_pixel_v1",
     }
     return record, [
         ("face_crop", face_path),

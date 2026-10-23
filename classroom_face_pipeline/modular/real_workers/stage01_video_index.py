@@ -29,7 +29,13 @@ class RealStage01VideoIndexWorker:
             raise ValueError("LINEAGE_CONTENT_HASH_MISMATCH: source video checksum changed")
 
         metadata = self.decoder.inspect(video_path)
-        frames = [asdict(frame) for frame in self.decoder.iterate_frame_info(video_path)]
+        use_metadata_index = int(metadata.frame_count or 0) > 1000 and hasattr(self.decoder, "iterate_frame_index_info")
+        if use_metadata_index:
+            frames = [asdict(frame) for frame in self.decoder.iterate_frame_index_info(video_path)]  # type: ignore[attr-defined]
+            frame_access_mode = "source_video_metadata_index"
+        else:
+            frames = [asdict(frame) for frame in self.decoder.iterate_frame_info(video_path)]
+            frame_access_mode = "source_video_decode"
         timestamps = [float(frame["timestamp_seconds"]) for frame in frames if frame["decode_status"] == "decoded"]
         vfr_status = _vfr_status(timestamps)
         payload = {
@@ -48,9 +54,10 @@ class RealStage01VideoIndexWorker:
             "vfr_cfr_information": vfr_status,
             "frames": frames,
             "frame_access": {
-                "mode": "source_video_decode",
+                "mode": frame_access_mode,
                 "decoder_adapter": self.decoder.adapter_name,
                 "decoder_version": self.decoder.adapter_version,
+                "frame_checksums_available": not use_metadata_index,
             },
         }
         package_path = context.workspace_capability.write_text(

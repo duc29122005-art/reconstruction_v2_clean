@@ -215,13 +215,12 @@ def fixture_stage_definition(stage_id: str) -> StageDefinition:
             DependencySpec(
                 stage_id=dep,
                 required=not (
-                    (stage_id == "08_canonical_shape" and dep == "07_enhancement")
-                    or (stage_id == "09_temporal_fitting" and dep == "07_enhancement")
+                    (stage_id == "09_temporal_fitting" and dep == "07_enhancement")
                     or (stage_id == "10_expression_refinement" and dep == "07_enhancement")
                 ),
                 supported_schema=STAGE_PACKAGE_BY_ID[dep],
                 missing_policy="continue_without_dependency"
-                if dep == "07_enhancement" and stage_id in {"08_canonical_shape", "09_temporal_fitting", "10_expression_refinement"}
+                if dep == "07_enhancement" and stage_id in {"09_temporal_fitting", "10_expression_refinement"}
                 else "skip_identity",
             )
         )
@@ -512,12 +511,14 @@ class ControlPlaneApplicationService:
         package_store: str | Path,
         execution_profile: ExecutionProfile = ExecutionProfile.FIXTURE_INTEGRATION,
         worker_registry: WorkerRegistry | None = None,
+        device_context: DeviceContext | None = None,
     ) -> None:
         self.registry = SqliteControlPlaneRegistry(registry_path)
         self.lease_store = SqliteLeaseStore(registry_path)
         self.package_store = Path(package_store)
         self.execution_profile = execution_profile
         self.workers = worker_registry or default_fixture_worker_registry()
+        self.device_context = device_context or DeviceContext()
         self.resolver = DependencyResolver(self.registry)
         self.allocator = LocalWorkspaceAllocator(
             package_store=self.package_store,
@@ -575,7 +576,7 @@ class ControlPlaneApplicationService:
                 code_hash=canonical_hash({"worker_version": worker.worker_version}),
             ),
             owner_id="fixture_runtime",
-            ttl_seconds=300,
+            ttl_seconds=7200,
         )
         cap = self.allocator.capability(allocated=allocated)
         context = WorkerExecutionContext(
@@ -587,7 +588,7 @@ class ControlPlaneApplicationService:
             ),
             workspace_capability=cap,
             package_store=self.package_store,
-            device_context=DeviceContext(),
+            device_context=self.device_context,
             deterministic_context=DeterministicContext.derive(
                 global_seed=1,
                 stage_id=stage_id,

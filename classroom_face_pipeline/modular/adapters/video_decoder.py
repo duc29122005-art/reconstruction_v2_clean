@@ -18,6 +18,7 @@ class VideoStreamMetadata:
     declared_frame_rate: float | None
     rotation_degrees: int
     duration_seconds: float | None
+    frame_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,7 @@ class OpenCvVideoDecoderAdapter:
                 declared_frame_rate=fps if fps > 0 else None,
                 rotation_degrees=0,
                 duration_seconds=duration,
+                frame_count=frame_count,
             )
         finally:
             cap.release()
@@ -97,6 +99,19 @@ class OpenCvVideoDecoderAdapter:
                 index += 1
         finally:
             cap.release()
+
+    def iterate_frame_index_info(self, video_path: Path) -> Iterable[DecodedFrameInfo]:
+        metadata = self.inspect(video_path)
+        frame_count = int(metadata.frame_count or 0)
+        fps = float(metadata.declared_frame_rate or 0.0)
+        for index in range(frame_count):
+            yield DecodedFrameInfo(
+                frame_index=index,
+                presentation_timestamp=None,
+                timestamp_seconds=(index / fps) if fps > 0 else 0.0,
+                decode_status="decoded",
+                frame_checksum=None,
+            )
 
     def decode_frame(self, video_path: Path, frame_index: int) -> object:
         import cv2

@@ -72,25 +72,46 @@ class RealStage11NeutralRigWorker:
         first_result: NeutralRigResult | None = None
         identity_rows: list[dict[str, object]] = []
         failed_identities: list[str] = []
+        identity_results: dict[str, NeutralRigResult] = {}
+        identity_hashes: dict[str, dict[str, str]] = {}
         for identity_key in sorted(by_identity):
+            indices = by_identity[identity_key]
+            identity_shape_path = stage08_root / "shape" / "identities" / identity_key / "shape_coefficients.npy"
+            identity_refined_path = stage10_root / "parameters" / "identities" / identity_key / "effective_refined_expression.npy"
+            identity_temporal_path = stage09_root / "parameters" / "identities" / identity_key / "expression_coefficients.npy"
+            if not all(path.is_file() for path in (identity_shape_path, identity_refined_path, identity_temporal_path)):
+                failed_identities.append(identity_key)
+                identity_rows.append({"identity_key": identity_key, "gate_recommendation": "rejected", "neutral_status": "rejected", "failure_reason": "DEPENDENCY_IDENTITY_ARTIFACT_MISSING"})
+                continue
+            identity_shape_hash = file_sha256(identity_shape_path)
+            identity_refined_hash = file_sha256(identity_refined_path)
+            identity_temporal_hash = file_sha256(identity_temporal_path)
+            identity_refined = np.load(identity_refined_path)
+            identity_rollback = rollback[indices]
             try:
                 result = self.neutral_rig_adapter.build_neutral_rig(
-                    canonical_shape={"shape_coefficients_hash": shape_hash_before},
-                    temporal_fit={"expression_coefficients_hash": temporal_expression_hash_before},
+                    canonical_shape={"shape_coefficients_hash": identity_shape_hash},
+                    temporal_fit={"expression_coefficients_hash": identity_temporal_hash},
                     expression_refinement={
                         "identity_key": identity_key,
-                        "effective_refined_expression": refined,
-                        "rollback_mask": rollback,
-                        "expression_source_hash": refined_hash_before,
+                        "effective_refined_expression": identity_refined,
+                        "rollback_mask": identity_rollback,
+                        "expression_source_hash": identity_refined_hash,
                         "ordered_frame_manifest_hash": sequence_hash,
                     },
                     original_evidence={"ordered_frame_manifest_hash": sequence_hash},
                     quality_selection={"stage_id": "05_quality_selection"},
                     device_context=context.device_context,
                 )
-                _validate_result(result, self.neutral_rig_adapter.model_descriptor, refined, sequence_hash, shape_hash_before, refined_hash_before)
+                _validate_result(result, self.neutral_rig_adapter.model_descriptor, identity_refined, sequence_hash, identity_shape_hash, identity_refined_hash)
                 if first_result is None:
                     first_result = result
+                identity_results[identity_key] = result
+                identity_hashes[identity_key] = {
+                    "shape_hash": identity_shape_hash,
+                    "temporal_expression_hash": identity_temporal_hash,
+                    "refined_expression_hash": identity_refined_hash,
+                }
                 gate, reason = _gate(result, self.policy)
                 identity_rows.append(_identity_summary(identity_key, result, gate, reason))
             except Exception as exc:
@@ -108,6 +129,8 @@ class RealStage11NeutralRigWorker:
             expression_hash=refined_hash_before,
             temporal_expression_hash=temporal_expression_hash_before,
             result=first_result,
+            identity_results=identity_results,
+            identity_hashes=identity_hashes,
             descriptor=self.neutral_rig_adapter.model_descriptor,
             policy=self.policy,
             adapter=self.neutral_rig_adapter,
@@ -182,6 +205,40 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
     preview_mesh_path = cap.write_text("previews/neutral_preview_mesh.obj", "# deterministic governed neutral preview mesh\n")
     descriptor_path = cap.write_text("rig/neutral_rig_descriptor.json", json.dumps({"schema_name": "neutral_rig_package", "schema_version": "1.0.0", "shape_source": "stage08_immutable_reference", "expression_source": "stage10_effective_refined_expression"}, sort_keys=True))
     metrics_path = cap.write_text("metrics/neutral_validation_metrics.json", json.dumps(_plain(result.validation_metrics), sort_keys=True))
+    identity_artifact_paths: list[tuple[str, Path]] = []
+    for identity_key, identity_result in sorted(kwargs["identity_results"].items()):
+        root = f"rig/identities/{identity_key}"
+        identity_artifact_paths.extend(
+            (
+                (
+                    "neutral_expression",
+                    cap.write_bytes(
+                        f"{root}/neutral_expression.npy",
+                        _npy(np.asarray(identity_result.neutral_expression, dtype=np.float32)),
+                    ),
+                ),
+                (
+                    "neutral_jaw_pose",
+                    cap.write_bytes(
+                        f"{root}/neutral_jaw_pose.npy",
+                        _npy(np.asarray(identity_result.neutral_jaw_pose, dtype=np.float32)),
+                    ),
+                ),
+                (
+                    "neutral_rig_descriptor",
+                    cap.write_text(
+                        f"{root}/rig_descriptor.json",
+                        json.dumps(
+                            {
+                                "identity_key": identity_key,
+                                **kwargs["identity_hashes"][identity_key],
+                            },
+                            sort_keys=True,
+                        ),
+                    ),
+                ),
+            )
+        )
     identity_path = _write_jsonl(cap, "metrics/identity_neutral_rig_summary.jsonl", kwargs["identity_rows"])
     stage_path = cap.write_text("metrics/stage_neutral_rig_summary.json", json.dumps({"schema_name": "neutral_rig_package", "failed_identity_count": len(kwargs["failed_identities"])}, sort_keys=True))
     package_path = cap.write_text("outputs/neutral_rig_package.json", json.dumps({"schema_name": "neutral_rig_package", "schema_version": "1.0.0", "fixture_only": False, "publication_eligible": True}, sort_keys=True))
@@ -201,7 +258,7 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
         ("neutral_validation_metrics", identity_path),
         ("neutral_validation_metrics", stage_path),
         ("neutral_rig_package", package_path),
-    )
+    ) + tuple(identity_artifact_paths)
 
 
 def _descriptor(root: Path, role: str, path: Path) -> ArtifactDescriptor:

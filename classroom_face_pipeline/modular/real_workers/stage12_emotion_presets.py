@@ -47,31 +47,103 @@ class RealStage12EmotionPresetWorker:
     def execute(self, context: WorkerExecutionContext) -> FixtureWorkerResult:
         (stage11,) = _refs(context)
         stage11_root = context.package_store.joinpath(*stage11.package_path.split("/"))
-        neutral_expr_path = stage11_root / "rig" / "neutral_expression.npy"
-        neutral_jaw_path = stage11_root / "rig" / "neutral_jaw_pose.npy"
-        neutral_hash = file_sha256(neutral_expr_path)
-        neutral_expression = np.load(neutral_expr_path)
-        neutral_jaw = np.load(neutral_jaw_path)
-        stage11_metrics = json.loads((stage11_root / "metrics" / "neutral_validation_metrics.json").read_text())
-        if float(stage11_metrics.get("neutral_confidence", 0.0)) < self.policy.minimum_neutral_confidence:
-            raise ValueError("QUALITY_NEUTRAL_RIG_SUPPORT_INSUFFICIENT")
-        result = self.emotion_adapter.create_presets(
-            neutral_rig={"neutral_expression": neutral_expression, "neutral_jaw": neutral_jaw, "expression_dimension": int(neutral_expression.shape[0]), "neutral_rig_hash": neutral_hash},
+        identity_metrics = {
+            str(row["identity_key"]): row
+            for row in _read_jsonl(stage11_root / "metrics" / "identity_neutral_rig_summary.jsonl")
+        }
+        identity_root = stage11_root / "rig" / "identities"
+        identity_results: dict[str, EmotionPresetResult] = {}
+        identity_rows: list[dict[str, object]] = []
+        identity_hashes: dict[str, str] = {}
+        for identity_dir in sorted(identity_root.iterdir(), key=lambda path: path.name):
+            if not identity_dir.is_dir():
+                continue
+            identity_key = identity_dir.name
+            metrics = identity_metrics.get(identity_key, {})
+            if metrics.get("gate_recommendation") == "rejected":
+                identity_rows.append(
+                    {
+                        "identity_key": identity_key,
+                        "gate_recommendation": "rejected",
+                        "reason_code": "QUALITY_NEUTRAL_RIG_SUPPORT_INSUFFICIENT",
+                    }
+                )
+                continue
+            neutral_expr_path = identity_dir / "neutral_expression.npy"
+            neutral_jaw_path = identity_dir / "neutral_jaw_pose.npy"
+            if not neutral_expr_path.is_file() or not neutral_jaw_path.is_file():
+                identity_rows.append(
+                    {
+                        "identity_key": identity_key,
+                        "gate_recommendation": "rejected",
+                        "reason_code": "DEPENDENCY_IDENTITY_ARTIFACT_MISSING",
+                    }
+                )
+                continue
+            neutral_hash = file_sha256(neutral_expr_path)
+            neutral_expression = np.load(neutral_expr_path)
+            neutral_jaw = np.load(neutral_jaw_path)
+            result = self.emotion_adapter.create_presets(
+                neutral_rig={
+                    "neutral_expression": neutral_expression,
+                    "neutral_jaw": neutral_jaw,
+                    "expression_dimension": int(neutral_expression.shape[0]),
+                    "neutral_rig_hash": neutral_hash,
+                },
+                policy=self.policy,
+                device_context=context.device_context,
+            )
+            _validate_result(result, neutral_hash, int(neutral_expression.shape[0]), self.policy)
+            gate, reason = _gate(result, self.policy)
+            identity_results[identity_key] = result
+            identity_hashes[identity_key] = neutral_hash
+            identity_rows.append(
+                {
+                    "identity_key": identity_key,
+                    "gate_recommendation": gate,
+                    "reason_code": reason,
+                }
+            )
+        if not identity_results:
+            raise ValueError("MODEL_EMOTION_PRESET_OUTPUT_INVALID")
+        first_identity = sorted(identity_results)[0]
+        result = identity_results[first_identity]
+        identity_gates = [str(row["gate_recommendation"]) for row in identity_rows]
+        if all(identity_gate == "approved" for identity_gate in identity_gates):
+            gate = "approved"
+            reason = "emotion_preset_policy_approved"
+        elif all(identity_gate == "rejected" for identity_gate in identity_gates):
+            gate = "rejected"
+            reason = "QUALITY_EMOTION_PRESET_INCOMPLETE"
+        else:
+            gate = "review_required"
+            reason = "QUALITY_EMOTION_PRESET_IDENTITY_PARTIAL"
+        paths = _write_artifacts(
+            context=context,
+            stage11=stage11,
+            result=result,
             policy=self.policy,
-            device_context=context.device_context,
+            adapter=self.emotion_adapter,
+            gate=gate,
+            reason=reason,
+            identity_results=identity_results,
+            identity_hashes=identity_hashes,
+            identity_rows=identity_rows,
         )
-        _validate_result(result, neutral_hash, int(neutral_expression.shape[0]), self.policy)
-        gate, reason = _gate(result, self.policy)
-        paths = _write_artifacts(context=context, stage11=stage11, result=result, policy=self.policy, adapter=self.emotion_adapter, gate=gate, reason=reason)
         descriptors = tuple(_descriptor(context.workspace_capability.root_path, role, path) for role, path in paths)
         semantic_manifest = SemanticManifest(
             stage_definition_hash=context.resolved_input.stage_definition.definition_hash,
             resolved_inputs=(_package_lineage(stage11),),
-            input_identity_hashes=(stage11.content_hash, neutral_hash),
+            input_identity_hashes=(stage11.content_hash,) + tuple(identity_hashes[key] for key in sorted(identity_hashes)),
         )
         return FixtureWorkerResult(
             descriptors=descriptors,
-            metrics={"fixture_only": False, "publication_eligible": True, "gate_recommendation": gate},
+            metrics={
+                "fixture_only": False,
+                "publication_eligible": True,
+                "gate_recommendation": gate,
+                "identity_count": len(identity_results),
+            },
             semantic_manifest=semantic_manifest,
             output_schema_name="emotion_preset_package",
         )
@@ -142,8 +214,33 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
     validation = _write_jsonl(cap, "validation/preset_validation.jsonl", list(result.validation_rows))
     restrictions = cap.write_text("validation/region_restriction_manifest.json", json.dumps(_plain(result.region_restrictions), sort_keys=True))
     intensity = cap.write_text("validation/intensity_range_manifest.json", json.dumps(_plain(result.intensity_ranges), sort_keys=True))
-    identity = _write_jsonl(cap, "metrics/identity_emotion_preset_summary.jsonl", [{"identity_key": "identity_0001", "gate_recommendation": gate, "reason_code": reason}])
-    stage = cap.write_text("metrics/stage_emotion_preset_summary.json", json.dumps({"schema_name": "emotion_preset_package", "gate_recommendation": gate, "reason_code": reason}, sort_keys=True))
+    identity_artifacts: list[tuple[str, Path]] = []
+    for identity_key, identity_result in sorted(kwargs["identity_results"].items()):
+        root = f"presets/identities/{identity_key}"
+        identity_artifacts.extend(
+            (
+                ("happy_expression_delta", cap.write_bytes(f"{root}/happy_expression_delta.npy", _npy(np.asarray(identity_result.happy_expression_delta, dtype=np.float32)))),
+                ("happy_jaw_delta", cap.write_bytes(f"{root}/happy_jaw_delta.npy", _npy(np.asarray(identity_result.happy_jaw_delta, dtype=np.float32)))),
+                ("sad_expression_delta", cap.write_bytes(f"{root}/sad_expression_delta.npy", _npy(np.asarray(identity_result.sad_expression_delta, dtype=np.float32)))),
+                ("sad_jaw_delta", cap.write_bytes(f"{root}/sad_jaw_delta.npy", _npy(np.asarray(identity_result.sad_jaw_delta, dtype=np.float32)))),
+                (
+                    "emotion_preset_descriptor",
+                    cap.write_text(
+                        f"{root}/preset_descriptor.json",
+                        json.dumps(
+                            {
+                                "identity_key": identity_key,
+                                "neutral_rig_hash": kwargs["identity_hashes"][identity_key],
+                                "preset_manifest": _plain(identity_result.preset_manifest),
+                            },
+                            sort_keys=True,
+                        ),
+                    ),
+                ),
+            )
+        )
+    identity = _write_jsonl(cap, "metrics/identity_emotion_preset_summary.jsonl", kwargs["identity_rows"])
+    stage = cap.write_text("metrics/stage_emotion_preset_summary.json", json.dumps({"schema_name": "emotion_preset_package", "gate_recommendation": gate, "reason_code": reason, "identity_count": len(kwargs["identity_results"])}, sort_keys=True))
     package = cap.write_text("outputs/emotion_preset_package.json", json.dumps({"schema_name": "emotion_preset_package", "schema_version": "1.0.0", "fixture_only": False, "publication_eligible": True}, sort_keys=True))
     return (
         ("emotion_preset_descriptor", lineage),
@@ -163,7 +260,7 @@ def _write_artifacts(**kwargs) -> tuple[tuple[str, Path], ...]:
         ("per_preset_validation", identity),
         ("per_preset_validation", stage),
         ("emotion_preset_package", package),
-    )
+    ) + tuple(identity_artifacts)
 
 
 def _descriptor(root: Path, role: str, path: Path) -> ArtifactDescriptor:
@@ -187,6 +284,11 @@ def _write_jsonl(cap, relative_path: str, rows: list[dict[str, object]]) -> Path
     if text:
         text += "\n"
     return cap.write_text(relative_path, text)
+
+
+def _read_jsonl(path: Path) -> list[dict[str, object]]:
+    text = path.read_text(encoding="utf-8").strip()
+    return [json.loads(line) for line in text.splitlines()] if text else []
 
 
 def _package_lineage(package) -> dict[str, str]:

@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
+from io import BytesIO
 
 import numpy as np
 
@@ -52,6 +53,7 @@ class RealStage03TrackingWorker:
             context=context,
             stage02_ref=stage02,
             detection_count=len(detections),
+            detection_rows=rows,
             result=result,
             policy=self.policy,
             adapter=self.tracking_adapter,
@@ -109,6 +111,7 @@ def _write_tracking_artifacts(
     context: WorkerExecutionContext,
     stage02_ref,
     detection_count: int,
+    detection_rows: list[dict[str, object]],
     result,
     policy: TrackingPolicy,
     adapter: TrackingAdapter,
@@ -140,6 +143,34 @@ def _write_tracking_artifacts(
     tracklets_path = _write_jsonl(cap, "tracking/tracklets.jsonl", tracklet_rows)
     observations_path = _write_jsonl(cap, "tracking/track_observations.jsonl", observation_rows)
     identities_path = _write_jsonl(cap, "tracking/identity_candidates.jsonl", identity_rows)
+    registry_rows = _identity_registry_rows(
+        result.identity_candidates,
+        result.tracklets,
+        stage02_package_hash=stage02_ref.content_hash,
+        detection_rows=detection_rows,
+        policy=policy,
+    )
+    person_mapping_rows = _person_mapping_rows(registry_rows)
+    person_by_identity = {str(row["identity_key"]): str(row["person_id"]) for row in person_mapping_rows}
+    identity_registry_path = cap.write_bytes(
+        "tracking/identity_registry.parquet",
+        _parquet_bytes(registry_rows),
+    )
+    identity_registry_jsonl_path = _write_jsonl(cap, "tracking/identity_registry.jsonl", registry_rows)
+    person_mapping_path = cap.write_bytes(
+        "tracking/person_identity_mapping.parquet",
+        _parquet_bytes(person_mapping_rows),
+    )
+    lineage_rows = _detection_identity_lineage_rows(
+        result.identity_candidates,
+        result.tracklets,
+        detection_rows=detection_rows,
+        person_by_identity=person_by_identity,
+    )
+    lineage_path = cap.write_bytes(
+        "tracking/detection_identity_lineage.parquet",
+        _parquet_bytes(lineage_rows),
+    )
     association_path = _write_jsonl(cap, "tracking/association_evidence.jsonl", association_rows)
     split_merge_path = _write_jsonl(cap, "tracking/split_merge_evidence.jsonl", split_merge_rows)
     embeddings_path = cap.write_bytes("arrays/aggregate_embeddings.npy", _numpy_bytes(aggregate_array))
@@ -194,6 +225,14 @@ def _write_tracking_artifacts(
         "metrics/ambiguity_summary.json",
         json.dumps(ambiguity_summary(result.tracklets, result.identity_candidates), sort_keys=True),
     )
+    identity_gallery_path = cap.write_text(
+        "reports/stage03_unique_identities_gallery.html",
+        _identity_gallery_html(registry_rows),
+    )
+    lineage_gallery_path = cap.write_text(
+        "reports/stage02_to_stage03_identity_gallery.html",
+        _lineage_gallery_html(lineage_rows),
+    )
     summary_path = cap.write_text(
         "outputs/tracking_package.json",
         json.dumps(
@@ -214,6 +253,10 @@ def _write_tracking_artifacts(
         ("tracklet_membership", tracklets_path),
         ("track_observation", observations_path),
         ("identity_grouping_candidate", identities_path),
+        ("identity_grouping_candidate", identity_registry_path),
+        ("identity_grouping_candidate", identity_registry_jsonl_path),
+        ("identity_grouping_candidate", person_mapping_path),
+        ("track_observation", lineage_path),
         ("association_evidence", association_path),
         ("track_split_evidence", split_merge_path),
         ("track_aggregate_embedding", embeddings_path),
@@ -224,6 +267,8 @@ def _write_tracking_artifacts(
         ("tracklet_membership", membership_path),
         ("tracking_metrics", summary_metrics_path),
         ("id_switch_risk", ambiguity_metrics_path),
+        ("tracking_metrics", identity_gallery_path),
+        ("tracking_metrics", lineage_gallery_path),
         ("tracking_package", summary_path),
     )
 
@@ -233,6 +278,177 @@ def _write_jsonl(cap, relative_path: str, rows: list[dict[str, object]]) -> Path
     if text:
         text += "\n"
     return cap.write_text(relative_path, text)
+
+
+def _identity_registry_rows(
+    identities,
+    tracklets,
+    *,
+    stage02_package_hash: str,
+    detection_rows: list[dict[str, object]],
+    policy: TrackingPolicy,
+) -> list[dict[str, object]]:
+    tracklets_by_id = {tracklet.tracklet_id: tracklet for tracklet in tracklets}
+    detection_by_id = {str(row["detection_id"]): row for row in detection_rows}
+    rows: list[dict[str, object]] = []
+    for identity in sorted(identities, key=lambda item: item.identity_key):
+        member_tracklets = [tracklets_by_id[tracklet_id] for tracklet_id in identity.member_tracklet_ids if tracklet_id in tracklets_by_id]
+        observations = [observation for tracklet in member_tracklets for observation in tracklet.observations]
+        face_sizes = [
+            float(
+                detection_by_id[obs.detection_id].get(
+                    "face_size",
+                    min(
+                        float(detection_by_id[obs.detection_id].get("face_width_pixels", detection_by_id[obs.detection_id].get("face_width", 0.0))),
+                        float(detection_by_id[obs.detection_id].get("face_height_pixels", detection_by_id[obs.detection_id].get("face_height", 0.0))),
+                    ),
+                )
+            )
+            for obs in observations
+            if obs.detection_id in detection_by_id
+        ]
+        valid_face_sizes = [value for value in face_sizes if value >= 60.0]
+        detection_count = len(observations)
+        has_enough_detections = detection_count >= policy.minimum_identity_detections
+        eligibility_reason = None
+        if not valid_face_sizes:
+            eligibility_reason = "FACE_BELOW_PRODUCTION_SIZE"
+        elif not has_enough_detections:
+            eligibility_reason = "INSUFFICIENT_VALID_DETECTIONS"
+        rows.append(
+            {
+                "identity_key": identity.identity_key,
+                "source_track_ids": list(identity.member_tracklet_ids),
+                "representative_track_id": identity.member_tracklet_ids[0] if identity.member_tracklet_ids else None,
+                "identity_status": "approved" if identity.ambiguity_status == "unambiguous" and valid_face_sizes and has_enough_detections else "review_required",
+                "tracking_confidence": identity.grouping_confidence,
+                "id_switch_risk": max((float(tracklet.id_switch_risk) for tracklet in member_tracklets), default=1.0),
+                "frame_count": len({obs.frame_index for obs in observations}),
+                "valid_frame_count": len(
+                    {
+                        obs.frame_index
+                        for obs in observations
+                        if obs.detection_id in detection_by_id
+                        and float(detection_by_id[obs.detection_id].get("face_size", 0.0)) >= 60.0
+                    }
+                ),
+                "detection_count": detection_count,
+                "max_face_size": max(face_sizes) if face_sizes else 0.0,
+                "median_face_size": float(np.median(face_sizes)) if face_sizes else 0.0,
+                "pose_coverage": "unknown",
+                "eligible_for_reconstruction": bool(valid_face_sizes) and has_enough_detections,
+                "eligibility_reason": eligibility_reason,
+                "stage_03_package_hash": stage02_package_hash,
+            }
+        )
+    return rows
+
+
+def _person_mapping_rows(registry_rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    import hashlib
+
+    rows: list[dict[str, object]] = []
+    for index, identity in enumerate(sorted(registry_rows, key=lambda row: str(row["identity_key"])), start=1):
+        identity_key = str(identity["identity_key"])
+        person_id = f"person_{index:04d}"
+        source_track_ids = identity.get("source_track_ids", [])
+        payload = json.dumps(
+            {
+                "person_id": person_id,
+                "identity_key": identity_key,
+                "source_track_ids": source_track_ids,
+                "mapping_version": "person_identity_mapping_v1",
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+        rows.append(
+            {
+                "person_id": person_id,
+                "identity_key": identity_key,
+                "source_track_ids": source_track_ids,
+                "mapping_version": "person_identity_mapping_v1",
+                "mapping_hash": "sha256:" + hashlib.sha256(payload).hexdigest(),
+            }
+        )
+    return rows
+
+
+def _detection_identity_lineage_rows(
+    identities,
+    tracklets,
+    *,
+    detection_rows: list[dict[str, object]],
+    person_by_identity: dict[str, str],
+) -> list[dict[str, object]]:
+    identity_by_tracklet = {
+        tracklet_id: identity.identity_key
+        for identity in identities
+        for tracklet_id in identity.member_tracklet_ids
+    }
+    detection_by_id = {str(row["detection_id"]): row for row in detection_rows}
+    rows: list[dict[str, object]] = []
+    for tracklet in sorted(tracklets, key=lambda item: item.tracklet_id):
+        identity_key = identity_by_tracklet.get(tracklet.tracklet_id)
+        for observation in tracklet.observations:
+            rows.append(
+                {
+                    "video_id": None,
+                    "frame_id": observation.frame_index,
+                    "detection_id": observation.detection_id,
+                    "track_id": tracklet.tracklet_id,
+                    "identity_key": identity_key,
+                    "person_id": person_by_identity.get(str(identity_key)),
+                    "face_size": detection_by_id.get(observation.detection_id, {}).get("face_size"),
+                    "stage02_status": "tracked",
+                    "stage03_status": "assigned",
+                    "stage04_status": "not_evaluated",
+                    "stage05_selected_for_reconstruction": False,
+                    "stage05_selected_for_context": False,
+                    "stage08_used_for_shape": False,
+                    "stage09_used_for_fitting": False,
+                    "stage13_identity_status": "not_evaluated",
+                    "stage13_dataset_path": None,
+                    "exclusion_reason": None if identity_key else "NO_IDENTITY_ASSIGNMENT",
+                }
+            )
+    return sorted(rows, key=lambda row: (str(row["identity_key"]), int(row["frame_id"]), str(row["detection_id"])))
+
+
+def _parquet_bytes(rows: list[dict[str, object]]) -> bytes:
+    import pandas as pd
+
+    normalized = [{key: _cell(value) for key, value in row.items()} for row in rows]
+    buffer = BytesIO()
+    pd.DataFrame(normalized).to_parquet(buffer, index=False, engine="fastparquet")
+    return buffer.getvalue()
+
+
+def _cell(value):
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return json.dumps(value, sort_keys=True)
+
+
+def _identity_gallery_html(rows: list[dict[str, object]]) -> str:
+    body = "".join(
+        f"<tr><td>{row['identity_key']}</td><td>{row['source_track_ids']}</td><td>{row['detection_count']}</td>"
+        f"<td>{row['frame_count']}</td><td>{row['median_face_size']:.1f}</td><td>{row['identity_status']}</td></tr>"
+        for row in rows
+    )
+    return (
+        "<!doctype html><meta charset='utf-8'><style>body{font-family:Arial,sans-serif}td,th{padding:6px;border:1px solid #ccc}</style>"
+        "<h1>Stage 03 Unique Identities</h1><table><tr><th>identity</th><th>tracks</th><th>detections</th><th>frames</th><th>median face</th><th>status</th></tr>"
+        f"{body}</table>"
+    )
+
+
+def _lineage_gallery_html(rows: list[dict[str, object]]) -> str:
+    summary: dict[str, int] = {}
+    for row in rows:
+        key = str(row["identity_key"])
+        summary[key] = summary.get(key, 0) + 1
+    body = "".join(f"<li>{key}: {count} detections</li>" for key, count in sorted(summary.items()))
+    return "<!doctype html><meta charset='utf-8'><h1>Stage 02 to Stage 03 Identity Lineage</h1><ul>" + body + "</ul>"
 
 
 def _numpy_bytes(array: np.ndarray) -> bytes:
